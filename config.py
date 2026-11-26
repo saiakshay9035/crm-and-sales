@@ -46,4 +46,9 @@ class Settings(BaseSettings):
     COMPANY_NAME: str = ""
     VALUE_PROPOSITION: str = ""
 
+    # Meta WhatsApp Business Cloud API Settings
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_BUSINESS_ACCOUNT_ID: str = ""
+
 settings = Settings()

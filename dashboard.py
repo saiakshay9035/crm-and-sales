@@ -749,6 +749,74 @@ def add_sender_account_endpoint(payload: dict):
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
+# ==========================================
+# UNIVERSAL WEBSITE ONBOARDING & WHATSAPP
+# ==========================================
+
+@app.post("/api/onboarding/from-website")
+def onboard_from_website_endpoint(payload: dict):
+    try:
+        from onboarding_agent import onboarding_agent, SSRFBlockedError
+        website_url = (payload.get("website_url") or "").strip()
+        org_id = payload.get("org_id", "org_default")
+        calendar_link = payload.get("calendar_link", "")
+        override_text = payload.get("override_text")
+        if not website_url:
+            return JSONResponse({"success": False, "error": "website_url is required."}, status_code=400)
+        result = onboarding_agent.onboard_from_website(
+            website_url=website_url,
+            org_id=org_id,
+            calendar_link=calendar_link,
+            override_text=override_text
+        )
+        return result
+    except SSRFBlockedError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+@app.get("/api/whatsapp/status")
+def whatsapp_status_endpoint():
+    from whatsapp_service import whatsapp_service
+    return {"success": True, **whatsapp_service.get_status()}
+
+@app.post("/api/whatsapp/send")
+def whatsapp_send_endpoint(payload: dict):
+    try:
+        from whatsapp_service import whatsapp_service, WhatsAppServiceError
+        to_phone = payload.get("to_phone", "")
+        message_text = payload.get("message_text", "")
+        lead_id = payload.get("lead_id")
+        org_id = payload.get("org_id", "org_default")
+        res = whatsapp_service.send_message(to_phone=to_phone, message_text=message_text, lead_id=lead_id, org_id=org_id)
+        return res
+    except WhatsAppServiceError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+@app.post("/api/channels/route")
+def route_channel_endpoint(payload: dict):
+    from channel_router import channel_router
+    lead = payload.get("lead", {})
+    org_industry = payload.get("org_industry", "")
+    calendar_link = payload.get("calendar_link", "")
+    value_prop = payload.get("value_proposition", "")
+
+    best_channel = channel_router.select_best_channel(lead, org_industry=org_industry)
+    linkedin_note = channel_router.generate_linkedin_connection_note(
+        lead.get("founder_name", ""), lead.get("company_name", ""), lead.get("tech_summary", ""), calendar_link
+    )
+    whatsapp_msg = channel_router.generate_whatsapp_opener(
+        lead.get("founder_name", ""), lead.get("company_name", ""), value_prop, calendar_link
+    )
+    return {
+        "success": True,
+        "recommended_channel": best_channel,
+        "linkedin_note": linkedin_note,
+        "whatsapp_message": whatsapp_msg
+    }
+
 
 
 @app.get("/")

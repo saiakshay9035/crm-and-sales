@@ -197,6 +197,39 @@ def init_db():
         except Exception as e:
             pass
 
+        # Run schema migration for leads (multi-tenant + WhatsApp/Phone + channel)
+        try:
+            cursor = conn.execute("PRAGMA table_info(leads)")
+            existing_lead_cols = {row[1] for row in cursor.fetchall()}
+            lead_cols_to_add = {
+                "org_id": "TEXT DEFAULT 'org_default'",
+                "phone": "TEXT DEFAULT ''",
+                "whatsapp_number": "TEXT DEFAULT ''",
+                "preferred_channel": "TEXT DEFAULT 'EMAIL'"
+            }
+            for col_name, col_def in lead_cols_to_add.items():
+                if col_name not in existing_lead_cols:
+                    conn.execute(f"ALTER TABLE leads ADD COLUMN {col_name} {col_def}")
+        except Exception:
+            pass
+
+        # Run schema migration for organizations (self-website onboarding metadata)
+        try:
+            cursor = conn.execute("PRAGMA table_info(organizations)")
+            existing_org_cols = {row[1] for row in cursor.fetchall()}
+            org_cols_to_add = {
+                "website_url": "TEXT DEFAULT ''",
+                "industry": "TEXT DEFAULT ''",
+                "value_proposition": "TEXT DEFAULT ''",
+                "calendar_link": "TEXT DEFAULT ''",
+                "allow_global_regions": "INTEGER DEFAULT 1"
+            }
+            for col_name, col_def in org_cols_to_add.items():
+                if col_name not in existing_org_cols:
+                    conn.execute(f"ALTER TABLE organizations ADD COLUMN {col_name} {col_def}")
+        except Exception:
+            pass
+
         conn.execute('''
             CREATE TABLE IF NOT EXISTS conversations (
                 id TEXT PRIMARY KEY,
@@ -425,7 +458,7 @@ def add_lead(lead_data: dict):
         print(f"[DB Guard Rejected] Aggregator domain '{domain}' / '{email}'")
         return False
 
-    if is_excluded_location(location, summary, founder_name, company_name):
+    if not lead_data.get('allow_all_regions') and is_excluded_location(location, summary, founder_name, company_name):
         print(f"[DB Guard Rejected] Excluded domestic/Indian location for lead '{founder_name}' @ '{company_name}' ({location})")
         return False
 
@@ -438,19 +471,24 @@ def add_lead(lead_data: dict):
 
             conn.execute('''
                 INSERT OR REPLACE INTO leads (
-                    id, company_name, domain, location, founder_name, founder_title, email, tech_summary, pitch,
+                    id, org_id, company_name, domain, location, founder_name, founder_title, email,
+                    phone, whatsapp_number, preferred_channel, tech_summary, pitch,
                     deliverability_score, deliverability_status, linkedin_url, icp_reason,
                     icp_score, buying_triggers, pain_signals, domain_mx_status, mailbox_verification_status,
                     email_risk, email_source, sequence_step, outcome_status, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 target_id,
+                lead_data.get('org_id', 'org_default'),
                 lead_data.get('company_name'),
                 lead_data.get('domain'),
                 lead_data.get('location'),
                 lead_data.get('founder_name'),
                 lead_data.get('founder_title'),
                 lead_data.get('email'),
+                lead_data.get('phone', ''),
+                lead_data.get('whatsapp_number', ''),
+                lead_data.get('preferred_channel', 'EMAIL'),
                 lead_data.get('tech_summary'),
                 lead_data.get('pitch'),
                 lead_data.get('deliverability_score'),
@@ -1087,6 +1125,57 @@ def increment_account_sent_count(account_id: str) -> bool:
         ''', (today_utc, account_id))
         conn.commit()
         return cur.rowcount > 0
+
+# ==========================================
+# WORKSPACE & ICP ONBOARDING HELPERS
+# ==========================================
+
+def update_organization_profile(
+    org_id: str,
+    website_url: str = "",
+    industry: str = "",
+    value_proposition: str = "",
+    calendar_link: str = ""
+) -> bool:
+    with _lock, get_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO organizations (id, name, plan_tier) VALUES (?, ?, 'GROWTH')", (org_id, f"Workspace {org_id}"))
+        cur = conn.execute('''
+            UPDATE organizations
+            SET website_url = ?, industry = ?, value_proposition = ?, calendar_link = ?
+            WHERE id = ?
+        ''', (website_url, industry, value_proposition, calendar_link, org_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+def get_organization(org_id: str = "org_default"):
+    with get_connection() as conn:
+        cur = conn.execute("SELECT * FROM organizations WHERE id = ?", (org_id,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+def save_icp_profile(
+    org_id: str,
+    name: str,
+    raw_prompt: str,
+    criteria_json: str,
+    target_type: str = "customers"
+) -> dict:
+    icp_id = f"icp_{str(uuid.uuid4())[:8]}"
+    with _lock, get_connection() as conn:
+        conn.execute('''
+            INSERT INTO icp_profiles (id, org_id, name, target_type, raw_prompt, criteria_json, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
+        ''', (icp_id, org_id, name, target_type, raw_prompt, criteria_json))
+        conn.commit()
+    return {
+        "id": icp_id, "org_id": org_id, "name": name,
+        "target_type": target_type, "raw_prompt": raw_prompt, "criteria_json": criteria_json
+    }
+
+def get_icp_profiles(org_id: str = "org_default") -> list:
+    with get_connection() as conn:
+        cur = conn.execute("SELECT * FROM icp_profiles WHERE org_id = ? ORDER BY created_at DESC", (org_id,))
+        return [dict(row) for row in cur.fetchall()]
 
 # Initialize DB on import
 init_db()

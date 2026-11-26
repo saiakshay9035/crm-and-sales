@@ -371,6 +371,43 @@ def extract_emails_from_text(text: str) -> list[str]:
     ]
     return list(set(valid))
 
+def extract_phones_and_whatsapp(text: str, html_content: str = "") -> dict[str, list[str]]:
+    """
+    Extracts international phone numbers, tel: links, and direct wa.me / WhatsApp Business links.
+    Normalizes numbers into E.164 format (+countrycode...).
+    """
+    combined = f"{text or ''}\n{html_content or ''}"
+    phones = set()
+    whatsapp_nums = set()
+
+    # 1. Explicit WhatsApp links: wa.me/14155551234 or api.whatsapp.com/send?phone=14155551234
+    wa_matches = re.findall(r'(?:wa\.me/|whatsapp\.com/send\?phone=)(\+?\d{10,15})', combined, flags=re.IGNORECASE)
+    for num in wa_matches:
+        digits = re.sub(r'\D', '', num)
+        if 10 <= len(digits) <= 15:
+            e164 = f"+{digits}"
+            whatsapp_nums.add(e164)
+            phones.add(e164)
+
+    # 2. Explicit tel: links
+    tel_matches = re.findall(r'tel:([+\d\s().-]{10,22})', combined, flags=re.IGNORECASE)
+    for raw_tel in tel_matches:
+        digits = re.sub(r'\D', '', raw_tel)
+        if 10 <= len(digits) <= 15:
+            phones.add(f"+{digits}")
+
+    # 3. International phone patterns in text (+1-415-555-0199, +91 98765 43210, +44 20 7946 0958)
+    intl_matches = re.findall(r'(?<!\d)(\+\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,5})(?!\d)', combined)
+    for raw_num in intl_matches:
+        digits = re.sub(r'\D', '', raw_num)
+        if 10 <= len(digits) <= 15:
+            phones.add(f"+{digits}")
+
+    return {
+        "phones": sorted(phones),
+        "whatsapp_numbers": sorted(whatsapp_nums)
+    }
+
 def extract_linkedin_profile_url(raw_url: str) -> str:
     """
     Extracts clean, unmodified direct LinkedIn profile URL matching https://*.linkedin.com/in/slug.
