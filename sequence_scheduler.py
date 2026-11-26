@@ -137,6 +137,7 @@ class SequenceScheduler:
         processed_count = 0
         cancelled_count = 0
         failed_count = 0
+        rate_limited_count = 0
         total_jitter_seconds = 0
 
         for action in due_actions[:max_batch]:
@@ -194,6 +195,16 @@ class SequenceScheduler:
                 )
             )
 
+            # Multi-inbox sender rotation & daily cap check (if org has connected sender accounts)
+            org_accounts = database.list_connected_accounts(org_id)
+            sender_acct = None
+            if org_accounts:
+                sender_acct = database.select_next_sender_account(org_id)
+                if not sender_acct:
+                    logger.warning(f"[Sequence Scheduler] All connected sender inboxes for {org_id} reached daily limit. Deferring action {act_id}.")
+                    rate_limited_count += 1
+                    continue
+
             # Apply human-like sending jitter between consecutive sends in a batch
             if processed_count > 0 and apply_pacing_jitter:
                 jitter = compute_human_jitter_seconds(min_jitter_sec, max_jitter_sec)
@@ -214,6 +225,9 @@ class SequenceScheduler:
                     body_html=body_html,
                     body_text=body
                 )
+
+                if sender_acct:
+                    database.increment_account_sent_count(sender_acct["id"])
                 
                 # Update action to COMPLETED
                 database.update_scheduled_action_status(act_id, "COMPLETED")
@@ -250,7 +264,12 @@ class SequenceScheduler:
                     org_id=org_id,
                     event_type=SDRPlatformEvent.EMAIL_SENT.value,
                     lead_id=lead_id,
-                    payload={"step_number": step_number, "sequence_id": sequence_id, "recipient": lead["email"]}
+                    payload={
+                        "step_number": step_number,
+                        "sequence_id": sequence_id,
+                        "recipient": lead["email"],
+                        "sender_email": sender_acct["email"] if sender_acct else "default_smtp"
+                    }
                 )
                 processed_count += 1
 
@@ -267,6 +286,7 @@ class SequenceScheduler:
             "processed": processed_count,
             "cancelled": cancelled_count,
             "failed": failed_count,
+            "rate_limited": rate_limited_count,
             "jitter_seconds": total_jitter_seconds
         }
 

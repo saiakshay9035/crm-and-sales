@@ -140,10 +140,28 @@ def init_db():
                     email TEXT NOT NULL,
                     status TEXT DEFAULT 'CONNECTED',
                     daily_limit INTEGER DEFAULT 50,
+                    sent_today INTEGER DEFAULT 0,
+                    last_sent_at TIMESTAMP,
+                    last_reset_date TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(org_id) REFERENCES organizations(id)
                 )
             ''')
+
+        # Run schema migration for existing connected_accounts tables
+        try:
+            cursor = conn.execute("PRAGMA table_info(connected_accounts)")
+            existing_acct_cols = {row[1] for row in cursor.fetchall()}
+            acct_cols_to_add = {
+                "sent_today": "INTEGER DEFAULT 0",
+                "last_sent_at": "TIMESTAMP",
+                "last_reset_date": "TEXT DEFAULT ''"
+            }
+            for col_name, col_def in acct_cols_to_add.items():
+                if col_name not in existing_acct_cols:
+                    conn.execute(f"ALTER TABLE connected_accounts ADD COLUMN {col_name} {col_def}")
+        except Exception:
+            pass
 
         conn.execute('''
                 CREATE TABLE IF NOT EXISTS lead_evidence (
@@ -1008,6 +1026,67 @@ def list_agent_events(org_id: str = "org_default", lead_id: str = None, limit: i
         else:
             cur = conn.execute("SELECT * FROM agent_execution_events WHERE org_id = ? ORDER BY created_at DESC LIMIT ?", (org_id, limit))
         return [dict(row) for row in cur.fetchall()]
+
+# ==========================================
+# MULTI-INBOX SENDER ROTATION HELPERS
+# ==========================================
+
+def add_connected_account(org_id: str, provider: str, email: str, daily_limit: int = 50) -> dict:
+    from datetime import datetime, timezone
+    acct_id = f"acct_{str(uuid.uuid4())[:8]}"
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    clean_email = email.strip().lower()
+    with _lock, get_connection() as conn:
+        conn.execute('''
+            INSERT INTO connected_accounts (id, org_id, provider, email, status, daily_limit, sent_today, last_reset_date)
+            VALUES (?, ?, ?, ?, 'CONNECTED', ?, 0, ?)
+        ''', (acct_id, org_id, provider.upper(), clean_email, daily_limit, today_utc))
+        conn.commit()
+    return {
+        "id": acct_id, "org_id": org_id, "provider": provider.upper(),
+        "email": clean_email, "status": "CONNECTED", "daily_limit": daily_limit, "sent_today": 0
+    }
+
+def list_connected_accounts(org_id: str = "org_default") -> list:
+    with get_connection() as conn:
+        cur = conn.execute("SELECT * FROM connected_accounts WHERE org_id = ? ORDER BY created_at ASC", (org_id,))
+        return [dict(row) for row in cur.fetchall()]
+
+def select_next_sender_account(org_id: str = "org_default"):
+    """
+    Round-robin / least-used sender rotation across CONNECTED accounts for a tenant.
+    Automatically resets daily counters on UTC date rollover and enforces daily_limit.
+    """
+    from datetime import datetime, timezone
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _lock, get_connection() as conn:
+        # Reset daily counts for accounts from a previous UTC day
+        conn.execute(
+            "UPDATE connected_accounts SET sent_today = 0, last_reset_date = ? WHERE org_id = ? AND (last_reset_date IS NULL OR last_reset_date != ?)",
+            (today_utc, org_id, today_utc)
+        )
+        conn.commit()
+
+        cur = conn.execute('''
+            SELECT * FROM connected_accounts
+            WHERE org_id = ? AND status = 'CONNECTED' AND sent_today < daily_limit
+            ORDER BY sent_today ASC, COALESCE(last_sent_at, '') ASC
+            LIMIT 1
+        ''', (org_id,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+def increment_account_sent_count(account_id: str) -> bool:
+    from datetime import datetime, timezone
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _lock, get_connection() as conn:
+        cur = conn.execute('''
+            UPDATE connected_accounts
+            SET sent_today = sent_today + 1, last_sent_at = CURRENT_TIMESTAMP, last_reset_date = ?
+            WHERE id = ?
+        ''', (today_utc, account_id))
+        conn.commit()
+        return cur.rowcount > 0
 
 # Initialize DB on import
 init_db()

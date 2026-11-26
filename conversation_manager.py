@@ -7,6 +7,7 @@ Enforces workspace human-approval policy and logs complete conversation history.
 from datetime import datetime, timezone
 import html
 import logging
+import re
 from typing import Dict, List, Optional
 
 import database
@@ -137,12 +138,16 @@ class ConversationManager:
         if classification and not classification.get("requires_human_approval", 1):
             requires_approval = False
 
+        raw_subj = messages[0].get("subject", "") if messages else ""
+        cleaned_subj = re.sub(r"^(?:re:\s*)+", "", raw_subj.strip(), flags=re.IGNORECASE).strip()
+        draft_subject = f"Re: {cleaned_subj or company_name}"
+
         return {
             "conversation_id": conversation_id,
             "lead_id": lead_id,
             "recipient_email": lead.get("email"),
             "intent": intent,
-            "draft_subject": f"Re: {messages[0]['subject']}" if messages and messages[0].get("subject") else f"Re: {company_name}",
+            "draft_subject": draft_subject,
             "draft_body": clean_draft,
             "requires_human_approval": requires_approval,
             "status": "DRAFT_READY"

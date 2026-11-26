@@ -397,3 +397,71 @@ def test_human_like_sending_jitter(monkeypatch):
 
     for lid in lead_ids:
         database.remove_lead(lid)
+
+
+def test_reply_subject_deduplicates_re_prefix(test_lead):
+    org_id = "org_default"
+    conv = database.create_or_get_conversation(org_id, test_lead["id"], subject="Re: Velocity")
+    database.add_conversation_message(
+        org_id=org_id,
+        conversation_id=conv["id"],
+        direction="INBOUND",
+        sender_email=test_lead["email"],
+        recipient_email="sales@sdr.com",
+        subject="Re: RE: VelocityCloud",
+        body_text="Sounds interesting, tell me more."
+    )
+    draft = conversation_manager.draft_response(conv["id"], org_id=org_id)
+    assert draft["draft_subject"] == "Re: VelocityCloud"
+    assert not draft["draft_subject"].lower().startswith("re: re:")
+
+
+def test_multi_inbox_sender_rotation_and_daily_caps(monkeypatch):
+    from email_service import EmailService
+    monkeypatch.setattr(EmailService, "send", lambda self, **kwargs: True)
+
+    org_id = f"org_rot_{uuid.uuid4().hex[:6]}"
+    with database._lock, database.get_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO organizations (id, name) VALUES (?, ?)", (org_id, "Rotation Org"))
+        conn.commit()
+
+    # Register 2 sender accounts, each capped at 1 email/day
+    acct1 = database.add_connected_account(org_id, "SMTP", f"rep1_{org_id}@outbox.io", daily_limit=1)
+    acct2 = database.add_connected_account(org_id, "SMTP", f"rep2_{org_id}@outbox.io", daily_limit=1)
+
+    seq = sequence_scheduler.get_or_create_default_sequence(org_id)
+    lead_ids = []
+    for idx in range(3):
+        uid = uuid.uuid4().hex[:6]
+        ld = {
+            "id": f"rot_{uid}",
+            "company_name": f"RotCo {idx}",
+            "domain": f"rotco{uid}.io",
+            "location": "Austin, US",
+            "founder_name": f"Sam Taylor{idx}",
+            "founder_title": "CEO",
+            "email": f"sam{uid}@rotco.io",
+            "tech_summary": "AI workflow automation.",
+            "deliverability_score": 95,
+            "deliverability_status": "IDENTITY_VERIFIED_CURRENT",
+            "linkedin_url": f"https://www.linkedin.com/in/samtaylor{uid}",
+            "icp_reason": "SaaS",
+            "status": "DRAFT_REVIEW"
+        }
+        database.add_lead(ld)
+        lead_ids.append(ld["id"])
+        sequence_scheduler.enroll_prospect(org_id, ld["id"], seq["id"], start_immediately=True)
+
+    summary = sequence_scheduler.process_due_actions(max_batch=10, apply_pacing_jitter=False)
+    assert summary["processed"] == 2
+    assert summary["rate_limited"] >= 1
+
+    # Verify both accounts sent 1 email each (round-robin rotation)
+    accounts = database.list_connected_accounts(org_id)
+    sent_counts = {a["id"]: a["sent_today"] for a in accounts}
+    assert sent_counts[acct1["id"]] == 1
+    assert sent_counts[acct2["id"]] == 1
+    assert database.select_next_sender_account(org_id) is None
+
+    for lid in lead_ids:
+        database.remove_lead(lid)

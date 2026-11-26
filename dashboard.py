@@ -729,6 +729,26 @@ def list_events_endpoint(org_id: str = "org_default", lead_id: str = None, limit
     from database import list_agent_events
     return {"success": True, "events": list_agent_events(org_id, lead_id, limit)}
 
+@app.get("/api/sender-accounts")
+def list_sender_accounts_endpoint(org_id: str = "org_default"):
+    from database import list_connected_accounts
+    return {"success": True, "accounts": list_connected_accounts(org_id)}
+
+@app.post("/api/sender-accounts")
+def add_sender_account_endpoint(payload: dict):
+    try:
+        from database import add_connected_account
+        org_id = payload.get("org_id", "org_default")
+        provider = payload.get("provider", "SMTP")
+        email = payload.get("email", "").strip()
+        daily_limit = int(payload.get("daily_limit", 50))
+        if not email or "@" not in email:
+            return JSONResponse({"success": False, "error": "Valid email address is required."}, status_code=400)
+        acct = add_connected_account(org_id, provider, email, daily_limit=daily_limit)
+        return {"success": True, "account": acct}
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
 
 
 @app.get("/")
