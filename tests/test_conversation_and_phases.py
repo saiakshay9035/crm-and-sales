@@ -277,8 +277,11 @@ def test_bant_qualification_agent(test_lead):
 
 
 def test_calendar_booking_enforces_explicit_agreement(test_lead):
-    org_id = "org_default"
-    slots = calendar_agent.get_available_slots(org_id, days_ahead=3)
+    org_id = f"org_cal_{uuid.uuid4().hex[:6]}"
+    with database._lock, database.get_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO organizations (id, name) VALUES (?, ?)", (org_id, "Cal Test Org"))
+        conn.commit()
+    slots = calendar_agent.get_available_slots(org_id, days_ahead=5)
     assert len(slots) >= 1
     slot = slots[0]
 
@@ -338,3 +341,59 @@ def test_event_driven_audit_trail(test_lead):
     events = database.list_agent_events(org_id=org_id, lead_id=test_lead["id"])
     assert len(events) >= 1
     assert events[0]["event_type"] == SDRPlatformEvent.CONTACT_VERIFIED.value
+
+
+def test_human_like_sending_jitter(monkeypatch):
+    from sequence_scheduler import compute_human_jitter_seconds
+    import time
+
+    for _ in range(10):
+        j = compute_human_jitter_seconds(45, 150)
+        assert 45 <= j <= 150
+
+    assert compute_human_jitter_seconds(0, 0) == 0
+
+    # Verify sleep is called when apply_pacing_jitter=True across multiple due actions
+    slept = []
+    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+
+    from email_service import EmailService
+    monkeypatch.setattr(EmailService, "send", lambda self, **kwargs: True)
+
+    # Create 2 fresh leads and enroll them immediately
+    org_id = f"org_jitter_{uuid.uuid4().hex[:6]}"
+    with database._lock, database.get_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO organizations (id, name) VALUES (?, ?)", (org_id, "Jitter Org"))
+        conn.commit()
+
+    seq = sequence_scheduler.get_or_create_default_sequence(org_id)
+    lead_ids = []
+    for idx in range(2):
+        uid = uuid.uuid4().hex[:6]
+        ld = {
+            "id": f"jlead_{uid}",
+            "company_name": f"JitterCo {idx}",
+            "domain": f"jitterco{uid}.io",
+            "location": "New York, US",
+            "founder_name": f"Alex Mercer{idx}",
+            "founder_title": "CEO",
+            "email": f"alex{uid}@jitterco.io",
+            "tech_summary": "Cloud automation.",
+            "deliverability_score": 95,
+            "deliverability_status": "IDENTITY_VERIFIED_CURRENT",
+            "linkedin_url": f"https://www.linkedin.com/in/alexmercer{uid}",
+            "icp_reason": "SaaS",
+            "status": "DRAFT_REVIEW"
+        }
+        database.add_lead(ld)
+        lead_ids.append(ld["id"])
+        sequence_scheduler.enroll_prospect(org_id, ld["id"], seq["id"], start_immediately=True)
+
+    summary = sequence_scheduler.process_due_actions(max_batch=10, apply_pacing_jitter=True, min_jitter_sec=45, max_jitter_sec=150)
+    assert summary["processed"] >= 2
+    assert len(slept) >= 1
+    assert all(45 <= s <= 150 for s in slept)
+    assert summary["jitter_seconds"] == sum(slept)
+
+    for lid in lead_ids:
+        database.remove_lead(lid)

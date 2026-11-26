@@ -215,3 +215,24 @@ def test_api_evidence_endpoints():
 
     # Clean up
     database.remove_lead(saved_id)
+
+
+def test_anti_buzzword_filter_strips_ai_cliches(gate):
+    cliche_pitch = (
+        "Hi Elena,\n\n"
+        "I hope this email finds you well. Wanted to delve into how your team can "
+        "spearhead a game-changer with our cutting-edge platform. It's a testament to your growth.\n\n"
+        "Best,\nAlex"
+    )
+    detected = gate.detect_ai_buzzwords(cliche_pitch)
+    assert len(detected) >= 4
+
+    cleaned = gate.strip_ai_buzzwords(cliche_pitch)
+    assert "hope this email finds you well" not in cleaned.lower()
+    assert "delve" not in cleaned.lower()
+    assert "game-changer" not in cleaned.lower()
+    assert "spearhead" not in cleaned.lower()
+    assert "cutting-edge" not in cleaned.lower()
+    assert "testament" not in cleaned.lower()
+    assert "explore" in cleaned.lower()
+    assert "meaningful improvement" in cleaned.lower()

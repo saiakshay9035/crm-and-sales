@@ -34,6 +34,23 @@ FORBIDDEN_UNVERIFIED_PAIN_CLUSTERS = [
     {"terms": ["burnout", "team exhaustion", "quitting engineers"], "label": "Team Burnout"}
 ]
 
+# Common AI-generated sales clichés to strip or rewrite into natural human language
+BANNED_AI_BUZZWORDS = [
+    (re.compile(r"\bi hope this email finds you well[.,!]?\s*", re.IGNORECASE), ""),
+    (re.compile(r"\bi hope this finds you well[.,!]?\s*", re.IGNORECASE), ""),
+    (re.compile(r"\bdelve into\b", re.IGNORECASE), "explore"),
+    (re.compile(r"\bdelve\b", re.IGNORECASE), "explore"),
+    (re.compile(r"\bgame[-\s]?changer\b", re.IGNORECASE), "meaningful improvement"),
+    (re.compile(r"\btestament to\b", re.IGNORECASE), "reflection of"),
+    (re.compile(r"\btestament\b", re.IGNORECASE), "proof"),
+    (re.compile(r"\bspearhead(?:ing|ed|s)?\b", re.IGNORECASE), "lead"),
+    (re.compile(r"\bsynerg(?:y|ies|istic)\b", re.IGNORECASE), "alignment"),
+    (re.compile(r"\bparadigm shift\b", re.IGNORECASE), "shift"),
+    (re.compile(r"\brevolutioniz(?:e|ing|ed)\b", re.IGNORECASE), "improve"),
+    (re.compile(r"\bthrilled to connect\b", re.IGNORECASE), "glad to connect"),
+    (re.compile(r"\bcutting[-\s]?edge\b", re.IGNORECASE), "modern"),
+]
+
 
 @dataclass
 class EvidenceItem:
@@ -241,7 +258,32 @@ class AntiHallucinationGate:
                     replacement = f"Curious how your team is currently prioritizing product delivery and scaling."
                     clean_pitch = pattern.sub(replacement, clean_pitch)
 
-        return clean_pitch
+        return self.strip_ai_buzzwords(clean_pitch)
+
+    @staticmethod
+    def detect_ai_buzzwords(text: str) -> List[str]:
+        """Returns a list of banned AI cliché phrases found in text."""
+        if not text:
+            return []
+        found = []
+        for pattern, _ in BANNED_AI_BUZZWORDS:
+            match = pattern.search(text)
+            if match:
+                found.append(match.group(0).strip())
+        return found
+
+    @staticmethod
+    def strip_ai_buzzwords(text: str) -> str:
+        """Strips or replaces AI-sounding clichés with concise, natural B2B phrasing."""
+        if not text:
+            return text
+        cleaned = text
+        for pattern, replacement in BANNED_AI_BUZZWORDS:
+            cleaned = pattern.sub(replacement, cleaned)
+        # Clean up any double spaces or excessive blank lines left by stripped openers
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        return cleaned.strip()
 
     @staticmethod
     def format_citation(item: EvidenceItem) -> str:

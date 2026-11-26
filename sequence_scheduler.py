@@ -8,11 +8,20 @@ and multi-tenant isolation.
 from datetime import datetime, timezone, timedelta
 import json
 import logging
+import random
+import time
 from typing import Dict, List, Optional
 import database
+from evidence_gate import default_gate
 from events import emit_event, SDRPlatformEvent
 
 logger = logging.getLogger("sequence_scheduler")
+
+def compute_human_jitter_seconds(min_sec: int = 45, max_sec: int = 150) -> int:
+    """Computes a randomized human-like delay in seconds between outbound sends."""
+    if max_sec <= 0 or max_sec < min_sec:
+        return 0
+    return random.randint(max(0, min_sec), max_sec)
 
 DEFAULT_SEQUENCE_STEPS = [
     {
@@ -110,10 +119,17 @@ class SequenceScheduler:
             conn.commit()
             return count > 0
 
-    def process_due_actions(self, max_batch: int = 10) -> dict:
+    def process_due_actions(
+        self,
+        max_batch: int = 10,
+        apply_pacing_jitter: bool = True,
+        min_jitter_sec: int = 45,
+        max_jitter_sec: int = 150
+    ) -> dict:
         """
         Executes due scheduled actions. Checks prospect pause status,
-        verifies daily sending limits, sends emails, and schedules subsequent steps.
+        verifies daily sending limits, applies human-like sending jitter,
+        strips AI buzzwords, sends emails, and schedules subsequent steps.
         """
         from email_service import EmailService
         email_service = EmailService()
@@ -121,6 +137,7 @@ class SequenceScheduler:
         processed_count = 0
         cancelled_count = 0
         failed_count = 0
+        total_jitter_seconds = 0
 
         for action in due_actions[:max_batch]:
             act_id = action["id"]
@@ -161,55 +178,73 @@ class SequenceScheduler:
                     conn.commit()
                 continue
 
-            # Format email copy
-            subject = current_step_def["template_subject"].format(
-                company_name=lead["company_name"],
-                founder_name=lead["founder_name"]
+            # Format email copy & strip AI buzzwords
+            subject = default_gate.strip_ai_buzzwords(
+                current_step_def["template_subject"].format(
+                    company_name=lead["company_name"],
+                    founder_name=lead["founder_name"]
+                )
             )
-            body = current_step_def["template_body"].format(
-                company_name=lead["company_name"],
-                founder_name=lead["founder_name"],
-                tech_summary=lead["tech_summary"],
-                sender_name=getattr(database, 'SENDER_NAME', 'The Team')
+            body = default_gate.strip_ai_buzzwords(
+                current_step_def["template_body"].format(
+                    company_name=lead["company_name"],
+                    founder_name=lead["founder_name"],
+                    tech_summary=lead["tech_summary"],
+                    sender_name=getattr(database, 'SENDER_NAME', 'The Team')
+                )
             )
+
+            # Apply human-like sending jitter between consecutive sends in a batch
+            if processed_count > 0 and apply_pacing_jitter:
+                jitter = compute_human_jitter_seconds(min_jitter_sec, max_jitter_sec)
+                if jitter > 0:
+                    logger.info(f"[Sequence Scheduler] Pacing jitter: sleeping {jitter}s before next outbound send...")
+                    time.sleep(jitter)
+                    total_jitter_seconds += jitter
 
             # Mark executing
             database.update_scheduled_action_status(act_id, "EXECUTING")
 
             try:
                 # Dispatch outbound email
-                res = email_service.send_email(
+                body_html = "<p>" + body.replace("\n", "<br>") + "</p>"
+                res = email_service.send(
                     to_email=lead["email"],
                     subject=subject,
-                    body=body,
-                    recipient_name=lead["founder_name"]
+                    body_html=body_html,
+                    body_text=body
                 )
                 
                 # Update action to COMPLETED
                 database.update_scheduled_action_status(act_id, "COMPLETED")
-                database.log_email_sent(lead_id, res.get("id", "smtp_success"), "SENT")
+                send_ref = res.get("id", "smtp_success") if isinstance(res, dict) else "smtp_success"
+                database.log_email_sent(lead_id, send_ref, "SENT")
 
                 # Advance prospect sequence state
                 next_step_num = step_number + 1
                 next_step_def = next((s for s in steps if s["step_number"] == next_step_num), None)
+                next_due = None
 
-                with database.get_connection() as conn:
+                with database._lock, database.get_connection() as conn:
                     if next_step_def:
-                        # Schedule next follow-up
+                        # Schedule next follow-up with human-like minute/second jitter
                         delay_days = next_step_def.get("delay_days", 3)
-                        next_due = (datetime.now(timezone.utc) + timedelta(days=delay_days)).isoformat()
+                        jitter_offset = timedelta(minutes=random.randint(1, 25), seconds=random.randint(0, 59)) if apply_pacing_jitter else timedelta(0)
+                        next_due = (datetime.now(timezone.utc) + timedelta(days=delay_days) + jitter_offset).isoformat()
                         conn.execute(
                             "UPDATE prospect_sequence_states SET current_step = ?, last_sent_at = CURRENT_TIMESTAMP, next_step_due_at = ? WHERE org_id = ? AND lead_id = ? AND sequence_id = ?",
                             (next_step_num, next_due, org_id, lead_id, sequence_id)
                         )
-                        next_payload = json.dumps({"sequence_id": sequence_id, "step_number": next_step_num})
-                        database.schedule_action(org_id, lead_id, "SEND_SEQUENCE_STEP", next_payload, next_due)
                     else:
                         conn.execute(
                             "UPDATE prospect_sequence_states SET status = 'COMPLETED', last_sent_at = CURRENT_TIMESTAMP, next_step_due_at = NULL WHERE org_id = ? AND lead_id = ? AND sequence_id = ?",
                             (org_id, lead_id, sequence_id)
                         )
                     conn.commit()
+
+                if next_step_def and next_due:
+                    next_payload = json.dumps({"sequence_id": sequence_id, "step_number": next_step_num})
+                    database.schedule_action(org_id, lead_id, "SEND_SEQUENCE_STEP", next_payload, next_due)
 
                 emit_event(
                     org_id=org_id,
@@ -231,7 +266,8 @@ class SequenceScheduler:
         return {
             "processed": processed_count,
             "cancelled": cancelled_count,
-            "failed": failed_count
+            "failed": failed_count,
+            "jitter_seconds": total_jitter_seconds
         }
 
 

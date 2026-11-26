@@ -912,12 +912,14 @@ def schedule_action(org_id: str, lead_id: str, action_type: str, payload_json: s
     return act_id
 
 def get_due_scheduled_actions(now_iso: str = None) -> list:
+    from datetime import datetime, timezone
+    cutoff = now_iso or datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:
         cursor = conn.execute('''
             SELECT * FROM scheduled_actions
-            WHERE status = 'PENDING' AND scheduled_for <= CURRENT_TIMESTAMP
+            WHERE status = 'PENDING' AND datetime(scheduled_for) <= datetime(?)
             ORDER BY scheduled_for ASC
-        ''')
+        ''', (cutoff,))
         return [dict(row) for row in cursor.fetchall()]
 
 def update_scheduled_action_status(action_id: str, status: str, retries: int = None) -> bool:

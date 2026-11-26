@@ -31,6 +31,7 @@ Anti-Hallucination Gate Requirements:
 - If no specific pain point is verified in the data, do not assume any. Ask an open, courteous question about their scaling priorities.
 - Direct value offer + low-friction call to action.
 - Professional, concise, no fluff or fake praise.
+- STRICT ANTI-BUZZWORD RULE: NEVER use AI clichés like "I hope this email finds you well", "delve", "game-changer", "testament", "spearhead", "synergy", "cutting-edge", or "revolutionize".
 - Sign off with: {sender_name}
 """
 
@@ -154,12 +155,14 @@ class AIProspectEnricher:
         if not pitch:
             pitch = self._fallback_template(founder_name, company_name, location, summary, buying_triggers, pain_signals)
 
-        # Enforce Anti-Hallucination Gate on generated pitch
+        # Enforce Anti-Hallucination Gate & Anti-Buzzword Filter on generated pitch
         clean_evidence = evidence or []
         is_clean, violations = default_gate.enforce_pitch_grounding(pitch, clean_evidence)
         if not is_clean:
             logger.warning(f"[Anti-Hallucination Gate] Detected violations in generated pitch: {violations}. Sanitizing...")
             pitch = default_gate.sanitize_pitch(pitch, company_name, clean_evidence)
+        else:
+            pitch = default_gate.strip_ai_buzzwords(pitch)
 
         return html.unescape(pitch)
 

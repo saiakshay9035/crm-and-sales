@@ -169,18 +169,21 @@ class ConversationManager:
         if not lead or not lead.get("email"):
             raise ValueError("Lead has no registered email address")
 
-        # Anti-hallucination check before sending
+        # Anti-hallucination & anti-buzzword check before sending
         ev_items = database.get_lead_evidence(lead["id"])
         is_clean, violations = default_gate.enforce_pitch_grounding(body, ev_items)
         if not is_clean:
             body = default_gate.sanitize_pitch(body, lead.get("company_name", ""), ev_items)
+        else:
+            body = default_gate.strip_ai_buzzwords(body)
 
         # Dispatch email
-        send_res = email_svc.send_email(
+        body_html = "<p>" + body.replace("\n", "<br>") + "</p>"
+        send_res = email_svc.send(
             to_email=lead["email"],
             subject=subject,
-            body=body,
-            recipient_name=lead.get("founder_name")
+            body_html=body_html,
+            body_text=body
         )
 
         # Record outbound message in conversation history
