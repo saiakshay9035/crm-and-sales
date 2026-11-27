@@ -4,11 +4,8 @@ Generates contextual, evidence-grounded replies to incoming prospect emails.
 Enforces workspace human-approval policy and logs complete conversation history.
 """
 
-from datetime import datetime, timezone
-import html
 import logging
 import re
-from typing import Dict, List, Optional
 
 import database
 from evidence_gate import default_gate
@@ -67,32 +64,14 @@ class ConversationManager:
         messages = database.get_conversation_messages(conversation_id, org_id=org_id)
         evidence_items = database.get_lead_evidence(lead_id)
 
-        # Build thread history representation
-        thread_lines = []
-        last_inbound_msg = None
-        for m in messages:
-            sender = m.get("sender_email", "")
-            direction = m.get("direction", "")
-            text = m.get("body_text", "")
-            thread_lines.append(f"[{direction} from {sender}]: {text}")
-            if direction == "INBOUND":
-                last_inbound_msg = m
+        # Find latest inbound message for intent classification
+        last_inbound_msg = next((m for m in reversed(messages) if m.get("direction") == "INBOUND"), None)
 
-        thread_str = "\n".join(thread_lines)
-
-        # Get latest classification
         classification = None
         if last_inbound_msg:
             classification = database.get_reply_classification(last_inbound_msg["id"], org_id=org_id)
 
         intent = classification.get("intent", "INTERESTED") if classification else "INTERESTED"
-        ev_quote = classification.get("evidence_text", "") if classification else ""
-
-        # Format verified evidence citations
-        ev_summary = "\n".join([
-            f"- [{item.get('signal_type')}]: {item.get('evidence_extracted')} (Source: {item.get('source_url')})"
-            for item in evidence_items
-        ]) if evidence_items else "- No verified pain points documented (keep inquiries open and courteous)."
 
         val_prop = getattr(database, 'VALUE_PROPOSITION', 'We provide dedicated engineering solutions and technical leverage for fast-moving startups.')
         sender_name = getattr(database, 'SENDER_NAME', 'The Sales Team')

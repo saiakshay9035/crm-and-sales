@@ -6,11 +6,10 @@ and structured intent classification.
 """
 
 from dataclasses import dataclass, asdict
-from datetime import datetime, timezone
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Optional, Tuple
 
 import database
 from events import emit_event, SDRPlatformEvent
@@ -108,16 +107,10 @@ class ConversationIntelligenceAgent:
                         return conv, lead
 
             # 2. Match by Sender Email in Leads Table
-            if org_id:
-                cur = conn.execute(
-                    "SELECT * FROM leads WHERE lower(email) = ? LIMIT 1",
-                    (clean_email,)
-                )
-            else:
-                cur = conn.execute(
-                    "SELECT * FROM leads WHERE lower(email) = ? LIMIT 1",
-                    (clean_email,)
-                )
+            cur = conn.execute(
+                "SELECT * FROM leads WHERE lower(email) = ? LIMIT 1",
+                (clean_email,)
+            )
             lead_row = cur.fetchone()
             if lead_row:
                 lead = dict(lead_row)

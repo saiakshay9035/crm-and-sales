@@ -10,7 +10,7 @@ import json
 import logging
 import random
 import time
-from typing import Dict, List, Optional
+from typing import Optional
 import database
 from evidence_gate import default_gate
 from events import emit_event, SDRPlatformEvent

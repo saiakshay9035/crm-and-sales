@@ -4,7 +4,6 @@ Selects the highest-converting outreach channel (Email, WhatsApp Business, Linke
 based on industry, geography, and verified contact channels.
 """
 
-from typing import Dict, List, Optional
 from evidence_gate import default_gate
 
 WHATSAPP_FIRST_REGIONS = {
