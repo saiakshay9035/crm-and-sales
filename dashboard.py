@@ -828,25 +828,28 @@ def serve_dashboard():
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Lead Intelligence Agent & Revenue System</title>
+    <title>Revenue Operations & Outbound Platform</title>
     <style>
         :root {{
-            --bg-color: #0b1120;
-            --card-bg: #111827;
-            --text-primary: #f3f4f6;
-            --text-secondary: #9ca3af;
-            --accent-color: #3b82f6;
-            --purple-accent: #8b5cf6;
-            --success-color: #10b981;
-            --danger-color: #ef4444;
-            --border-color: #1f2937;
+            --bg-color: #09090b;
+            --card-bg: #111114;
+            --surface-subtle: #18181b;
+            --text-primary: #fafafa;
+            --text-secondary: #a1a1aa;
+            --accent-color: #2563eb;
+            --accent-hover: #1d4ed8;
+            --success-color: #16a34a;
+            --danger-color: #dc2626;
+            --warning-color: #d97706;
+            --border-color: #27272a;
         }}
         body {{
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             background-color: var(--bg-color);
             color: var(--text-primary);
             margin: 0;
-            padding: 20px;
+            padding: 24px;
+            -webkit-font-smoothing: antialiased;
         }}
         .container {{
             max-width: 1320px;
@@ -858,54 +861,55 @@ def serve_dashboard():
             align-items: center;
             padding-bottom: 20px;
             border-bottom: 1px solid var(--border-color);
-            margin-bottom: 25px;
+            margin-bottom: 24px;
         }}
         .title-group h1 {{
-            margin: 0 0 8px 0;
-            background: linear-gradient(90deg, #60a5fa, #c084fc);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            font-size: 26px;
+            margin: 0 0 6px 0;
+            color: var(--text-primary);
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
         }}
         .title-group p {{
             margin: 0;
             color: var(--text-secondary);
-            font-size: 14px;
+            font-size: 13px;
         }}
         .status-badge {{
-            padding: 6px 12px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: bold;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
             display: flex;
             align-items: center;
             gap: 6px;
         }}
         .status-badge.connected {{
-            background: rgba(16, 185, 129, 0.1);
-            color: var(--success-color);
-            border: 1px solid rgba(16, 185, 129, 0.2);
+            background: rgba(22, 163, 74, 0.1);
+            color: #4ade80;
+            border: 1px solid rgba(22, 163, 74, 0.25);
         }}
         .status-badge.disconnected {{
-            background: rgba(239, 68, 68, 0.1);
-            color: var(--danger-color);
-            border: 1px solid rgba(239, 68, 68, 0.2);
+            background: rgba(220, 38, 38, 0.1);
+            color: #f87171;
+            border: 1px solid rgba(220, 38, 38, 0.25);
         }}
         
-        /* Revenue Acquisition Funnel Bar */
+        /* Pipeline Funnel Bar */
         .funnel-container {{
-            background: #0f172a;
+            background: var(--card-bg);
             border: 1px solid var(--border-color);
-            border-radius: 12px;
+            border-radius: 10px;
             padding: 16px 20px;
-            margin-bottom: 25px;
+            margin-bottom: 24px;
         }}
         .funnel-title {{
-            font-size: 13px;
-            font-weight: 700;
-            color: #94a3b8;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-secondary);
             text-transform: uppercase;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.06em;
             margin-bottom: 12px;
             display: flex;
             align-items: center;
@@ -921,48 +925,49 @@ def serve_dashboard():
         .funnel-step {{
             flex: 1;
             min-width: 140px;
-            background: #1e293b;
+            background: var(--surface-subtle);
             border-radius: 8px;
             padding: 12px 14px;
-            border: 1px solid #334155;
-            text-align: center;
+            border: 1px solid var(--border-color);
+            text-align: left;
             position: relative;
         }}
         .funnel-step.active {{
-            border-color: #3b82f6;
-            background: rgba(59, 130, 246, 0.1);
+            border-color: #3f3f46;
+            background: var(--surface-subtle);
         }}
         .funnel-step.success {{
-            border-color: #10b981;
-            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(22, 163, 74, 0.35);
+            background: rgba(22, 163, 74, 0.06);
         }}
         .funnel-val {{
             font-size: 22px;
-            font-weight: 800;
-            color: #f8fafc;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-primary);
         }}
         .funnel-lbl {{
             font-size: 11px;
-            color: #94a3b8;
+            color: var(--text-secondary);
             text-transform: uppercase;
-            margin-top: 2px;
-            font-weight: 600;
+            letter-spacing: 0.04em;
+            margin-top: 4px;
+            font-weight: 500;
         }}
         .funnel-arrow {{
-            color: #475569;
-            font-weight: bold;
-            font-size: 18px;
+            color: #3f3f46;
+            font-size: 14px;
         }}
 
         .leads-grid {{
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
-            gap: 24px;
+            grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+            gap: 20px;
         }}
         .lead-card {{
             background: var(--card-bg);
             border: 1px solid var(--border-color);
-            border-radius: 14px;
+            border-radius: 10px;
             padding: 20px;
             display: flex;
             flex-direction: column;
@@ -972,46 +977,49 @@ def serve_dashboard():
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            margin-bottom: 6px;
+            margin-bottom: 8px;
         }}
-        .company-name {{ font-size: 19px; font-weight: 700; margin: 0; }}
+        .company-name {{ font-size: 17px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }}
         .location-tag {{
-            background: #1e293b;
-            color: #94a3b8;
-            padding: 4px 10px;
-            border-radius: 6px;
-            font-size: 12px;
-            border: 1px solid #334155;
+            background: var(--surface-subtle);
+            color: var(--text-secondary);
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: 500;
+            border: 1px solid var(--border-color);
         }}
         
         .icp-score-badge {{
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            background: linear-gradient(90deg, rgba(59,130,246,0.15), rgba(168,85,247,0.15));
-            border: 1px solid rgba(168,85,247,0.3);
-            color: #c084fc;
-            padding: 4px 10px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: 700;
+            background: var(--surface-subtle);
+            border: 1px solid var(--border-color);
+            color: #e4e4e7;
+            padding: 3px 9px;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
             margin-bottom: 10px;
         }}
         
         .email-risk-box {{
-            background: #090d16;
-            border: 1px solid #1e293b;
-            border-radius: 8px;
+            background: var(--bg-color);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
             padding: 10px 12px;
             font-size: 11px;
-            color: #94a3b8;
+            color: var(--text-secondary);
             margin: 10px 0;
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 6px;
         }}
         .email-risk-box strong {{
-            color: #e2e8f0;
+            color: var(--text-primary);
+            font-weight: 600;
         }}
 
         .tag-group {{
@@ -1024,32 +1032,31 @@ def serve_dashboard():
             padding: 3px 8px;
             border-radius: 4px;
             font-size: 11px;
-            font-weight: 600;
+            font-weight: 500;
         }}
         .tag-trigger {{
-            background: rgba(59, 130, 246, 0.15);
-            color: #60a5fa;
-            border: 1px solid rgba(59, 130, 246, 0.3);
+            background: var(--surface-subtle);
+            color: #d4d4d8;
+            border: 1px solid var(--border-color);
         }}
         .tag-pain {{
-            background: rgba(245, 158, 11, 0.15);
+            background: rgba(217, 119, 6, 0.1);
             color: #fbbf24;
-            border: 1px solid rgba(245, 158, 11, 0.3);
+            border: 1px solid rgba(217, 119, 6, 0.25);
         }}
 
-        .founder-info {{ color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; }}
+        .founder-info {{ color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; line-height: 1.5; }}
         
         .pitch-box {{
-            background: #090d16;
-            border-radius: 8px;
+            background: var(--bg-color);
+            border-radius: 6px;
             padding: 12px;
             font-size: 13px;
-            line-height: 1.5;
-            color: #cbd5e1;
-            border-left: 3px solid var(--accent-color);
+            line-height: 1.55;
+            color: #e4e4e7;
             margin-bottom: 14px;
             white-space: pre-wrap;
-            min-height: 160px;
+            min-height: 150px;
             width: 100%;
             box-sizing: border-box;
             font-family: inherit;
@@ -1058,26 +1065,25 @@ def serve_dashboard():
             outline: none;
         }}
         .pitch-box:focus {{
-            border-color: var(--accent-color);
-            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+            border-color: #52525b;
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
         }}
         
         .btn-group {{
             display: flex;
             gap: 8px;
         }}
-        .btn-save {{ background: #3b82f6; color: white; }}
         .btn {{
             flex: 1;
-            padding: 10px;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 13px;
-            border: none;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-weight: 500;
+            font-size: 12px;
+            border: 1px solid transparent;
             cursor: pointer;
             text-align: center;
-            transition: opacity 0.2s;
-            display: flex;
+            transition: background-color 0.15s, border-color 0.15s;
+            display: inline-flex;
             justify-content: center;
             align-items: center;
             gap: 6px;
@@ -1086,22 +1092,29 @@ def serve_dashboard():
             opacity: 0.5;
             cursor: not-allowed;
         }}
-        .btn-send {{ background: var(--success-color); color: white; }}
-        .btn-remove {{ background: #263346; color: var(--danger-color); }}
-        .btn-outcome-interested {{ background: #10b981; color: white; font-size: 11px; padding: 6px 10px; }}
-        .btn-outcome-meeting {{ background: #8b5cf6; color: white; font-size: 11px; padding: 6px 10px; }}
-        .btn-outcome-not {{ background: #475569; color: white; font-size: 11px; padding: 6px 10px; }}
+        .btn-primary {{ background: #fafafa; color: #09090b; font-weight: 600; }}
+        .btn-primary:hover {{ background: #e4e4e7; }}
+        .btn-secondary {{ background: var(--surface-subtle); color: #e4e4e7; border: 1px solid var(--border-color); }}
+        .btn-secondary:hover {{ background: #27272a; }}
+        .btn-save {{ background: var(--surface-subtle); color: #e4e4e7; border: 1px solid var(--border-color); }}
+        .btn-send {{ background: #fafafa; color: #09090b; font-weight: 600; }}
+        .btn-remove {{ background: var(--surface-subtle); color: #f87171; border: 1px solid var(--border-color); }}
+        .btn-outcome-interested {{ background: var(--surface-subtle); color: #4ade80; border: 1px solid rgba(22, 163, 74, 0.35); font-size: 11px; padding: 6px 10px; }}
+        .btn-outcome-meeting {{ background: var(--accent-color); color: white; font-size: 11px; padding: 6px 10px; }}
+        .btn-outcome-not {{ background: var(--surface-subtle); color: var(--text-secondary); border: 1px solid var(--border-color); font-size: 11px; padding: 6px 10px; }}
         
-        .btn:not(:disabled):hover {{ opacity: 0.85; }}
+        .btn:not(:disabled):hover {{ opacity: 0.9; }}
         
         .status-sent {{
-            background: rgba(16, 185, 129, 0.15);
-            color: var(--success-color);
-            padding: 10px;
-            border-radius: 8px;
+            background: rgba(22, 163, 74, 0.1);
+            color: #4ade80;
+            border: 1px solid rgba(22, 163, 74, 0.25);
+            padding: 8px 10px;
+            border-radius: 6px;
             text-align: center;
-            font-weight: 700;
-            font-size: 12px;
+            font-weight: 600;
+            font-size: 11px;
+            letter-spacing: 0.03em;
             width: 100%;
             box-sizing: border-box;
             margin-bottom: 10px;
@@ -1111,19 +1124,20 @@ def serve_dashboard():
             padding: 8px;
             border-radius: 6px;
             text-align: center;
-            font-weight: 800;
-            font-size: 12px;
+            font-weight: 600;
+            font-size: 11px;
+            letter-spacing: 0.04em;
             margin-top: 8px;
         }}
-        .outcome-meeting {{ background: rgba(139, 92, 246, 0.2); color: #c084fc; border: 1px solid #8b5cf6; }}
-        .outcome-interested {{ background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }}
-        .outcome-not {{ background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid #64748b; }}
+        .outcome-meeting {{ background: rgba(37, 99, 235, 0.12); color: #60a5fa; border: 1px solid rgba(37, 99, 235, 0.3); }}
+        .outcome-interested {{ background: rgba(22, 163, 74, 0.12); color: #4ade80; border: 1px solid rgba(22, 163, 74, 0.3); }}
+        .outcome-not {{ background: var(--surface-subtle); color: var(--text-secondary); border: 1px solid var(--border-color); }}
 
         /* Modal & Toasts */
         .modal-overlay {{
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0,0,0,0.85);
+            background: rgba(0,0,0,0.75);
             display: flex;
             justify-content: center;
             align-items: center;
@@ -1131,34 +1145,35 @@ def serve_dashboard():
         }}
         .modal-content {{
             background: var(--card-bg);
-            padding: 30px;
-            border-radius: 14px;
+            padding: 28px;
+            border-radius: 10px;
             border: 1px solid var(--border-color);
             text-align: left;
             width: 100%;
         }}
-        .modal-content h2 {{ margin-top: 0; }}
+        .modal-content h2 {{ margin-top: 0; font-size: 18px; font-weight: 600; }}
         .modal-content input {{
             width: 100%;
-            padding: 12px;
-            margin: 15px 0;
-            border-radius: 8px;
+            padding: 10px 12px;
+            margin: 12px 0;
+            border-radius: 6px;
             border: 1px solid var(--border-color);
-            background: #090d16;
-            color: white;
+            background: var(--bg-color);
+            color: var(--text-primary);
             box-sizing: border-box;
-            font-size: 14px;
+            font-size: 13px;
         }}
         .preset-btn {{
-            background: #1e293b;
-            color: #94a3b8;
+            background: var(--surface-subtle);
+            color: var(--text-secondary);
             border: 1px solid var(--border-color);
             padding: 6px 12px;
             border-radius: 6px;
             font-size: 12px;
+            font-weight: 500;
             cursor: pointer;
         }}
-        .preset-btn:hover {{ background: #334155; color: white; }}
+        .preset-btn:hover {{ background: #27272a; color: var(--text-primary); }}
         .toast-container {{
             position: fixed;
             bottom: 20px;
@@ -1207,23 +1222,23 @@ def serve_dashboard():
 
     <div id="discover-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content" style="max-width: 520px;">
-            <h2>🔍 Autonomous ICP Discovery Engine</h2>
-            <p style="color: var(--text-secondary); font-size: 13px; line-height: 1.4;">
-                Targeting pre-seed & seed B2B SaaS founders (&lt;10 team members) in US, EU, Sydney & Dubai with active engineering hiring or product expansion signals.
+            <h2>Autonomous ICP Discovery Engine</h2>
+            <p style="color: var(--text-secondary); font-size: 13px; line-height: 1.5;">
+                Targeting pre-seed and seed B2B SaaS founders (&lt;10 team members) with active engineering hiring or product expansion signals.
             </p>
-            <label style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">SEARCH NICHE & LOCATION:</label>
+            <label style="font-size: 11px; color: var(--text-secondary); font-weight: 600; letter-spacing: 0.04em;">SEARCH NICHE &amp; LOCATION</label>
             <input type="text" id="discover-query" placeholder="e.g. Pre-seed SaaS startup founder Sydney Dubai San Francisco" value="Pre-seed SaaS startup founder Sydney Dubai San Francisco" />
             
             <div style="display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap;">
-                <button class="preset-btn" onclick="setPreset('Pre-seed SaaS startup founder San Francisco Sydney Dubai')">🚀 Pre-Seed SaaS (US/AUS/EU/Dubai)</button>
-                <button class="preset-btn" onclick="setPreset('Early stage SaaS founder CEO team under 10')">⚡ Early Founders (&lt;10 Team)</button>
-                <button class="preset-btn" onclick="setPreset('Angel invested SaaS startup CEO Sydney Dubai')">🇦🇺 Sydney & Dubai SaaS</button>
-                <button class="preset-btn" onclick="setPreset('Y Combinator B2B SaaS founder US AUS EU Dubai')">💳 YC Pre-Seed B2B Software</button>
+                <button class="preset-btn" onclick="setPreset('Pre-seed SaaS startup founder San Francisco Sydney Dubai')">Pre-Seed SaaS (US/AUS/EU/Dubai)</button>
+                <button class="preset-btn" onclick="setPreset('Early stage SaaS founder CEO team under 10')">Early Founders (&lt;10 Team)</button>
+                <button class="preset-btn" onclick="setPreset('Angel invested SaaS startup CEO Sydney Dubai')">Sydney &amp; Dubai SaaS</button>
+                <button class="preset-btn" onclick="setPreset('Y Combinator B2B SaaS founder US AUS EU Dubai')">YC Pre-Seed B2B Software</button>
             </div>
             
             <div style="display: flex; gap: 10px;">
-                <button class="btn btn-send" id="discover-submit-btn" onclick="runDiscovery()">Start Live Capture & AI Pitching</button>
-                <button class="btn btn-remove" onclick="closeDiscoverModal()">Cancel</button>
+                <button class="btn btn-primary" id="discover-submit-btn" onclick="runDiscovery()">Start Live Discovery</button>
+                <button class="btn btn-secondary" onclick="closeDiscoverModal()">Cancel</button>
             </div>
         </div>
     </div>
@@ -1233,82 +1248,82 @@ def serve_dashboard():
     <div class="container">
         <header>
             <div class="title-group">
-                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
-                    <h1>AI Lead Acquisition Platform</h1>
-                    <span style="background: rgba(139, 92, 246, 0.2); color: #c084fc; border: 1px solid #8b5cf6; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 700;">WORKSPACE: PRIMARY (GROWTH TIER)</span>
+                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px;">
+                    <h1>Outbound Revenue Operations</h1>
+                    <span style="background: var(--surface-subtle); color: var(--text-secondary); border: 1px solid var(--border-color); padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600;">WORKSPACE: PRIMARY</span>
                 </div>
-                <p>Conversational ICP Builder • 5-Layer Verification Engine • Intent Signals • Multi-Channel Acquisition</p>
+                <p>ICP Targeting &bull; Verification Engine &bull; Provenance Gate &bull; Multi-Channel Outreach</p>
             </div>
             <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                 <div class="status-badge" id="resend-status">
                     Checking Connected Mailbox...
                 </div>
                 <div class="status-badge connected" id="auto-scraper-badge" style="cursor: pointer;" onclick="toggleAutoScraper()" title="Click to toggle autonomous discovery daemon">
-                    AUTONOMOUS DAEMON: ACTIVE 🟢
+                    DISCOVERY DAEMON: ACTIVE
                 </div>
             </div>
         </header>
 
-        <!-- Conversational ICP Builder Bar -->
-        <div style="background: #0f172a; border: 1px solid #3b82f6; border-radius: 12px; padding: 20px; margin-bottom: 25px;">
-            <div style="font-size: 14px; font-weight: 700; color: #60a5fa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
-                <span>💬 Conversational ICP Builder — "Tell us who you want to reach"</span>
-                <span style="font-size: 11px; color: #94a3b8; text-transform: none;">AI converts prompt ➔ Search strategy & 0-Bounce verification</span>
+        <!-- ICP Builder Bar -->
+        <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 24px;">
+            <div style="font-size: 12px; font-weight: 600; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+                <span>Ideal Customer Profile (ICP) Builder</span>
+                <span style="font-size: 11px; color: var(--text-secondary); text-transform: none; font-weight: 400;">Converts natural language criteria into verified prospect discovery</span>
             </div>
 
             <!-- Target Use Case Selector -->
             <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
-                <button class="preset-btn" style="background: #3b82f6; color: white;" onclick="setTargetType('customers', this)">🎯 Customers (SaaS Founders)</button>
-                <button class="preset-btn" onclick="setTargetType('investors', this)">💰 Investors / VCs (Seed Angels)</button>
-                <button class="preset-btn" onclick="setTargetType('partners', this)">🤝 Tech & Agency Partners</button>
-                <button class="preset-btn" onclick="setTargetType('employees', this)">👨‍💻 Senior Talent / Engineers</button>
+                <button class="preset-btn" style="background: #fafafa; color: #09090b; border-color: #fafafa;" onclick="setTargetType('customers', this)">Customers (SaaS Founders)</button>
+                <button class="preset-btn" onclick="setTargetType('investors', this)">Investors / VCs</button>
+                <button class="preset-btn" onclick="setTargetType('partners', this)">Agency Partners</button>
+                <button class="preset-btn" onclick="setTargetType('employees', this)">Engineering Talent</button>
             </div>
 
             <div style="display: flex; gap: 10px;">
-                <input type="text" id="conversational-icp-prompt" style="flex: 1; padding: 14px; border-radius: 8px; border: 1px solid #334155; background: #090d16; color: white; font-size: 14px; outline: none;" placeholder="e.g. Find me US SaaS founders who have raised between $500k and $5M, under 20 employees and hiring engineers..." value="Find me US SaaS founders who have raised between $500k and $5M, under 20 employees and hiring engineers" />
-                <button class="btn btn-send" style="width: auto; padding: 0 24px; font-size: 14px;" onclick="parseAndRunConversationalICP()">🚀 Parse ICP & Launch Agent</button>
+                <input type="text" id="conversational-icp-prompt" style="flex: 1; padding: 11px 14px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); font-size: 13px; outline: none;" placeholder="e.g. Find me US SaaS founders who have raised between $500k and $5M, under 20 employees and hiring engineers..." value="Find me US SaaS founders who have raised between $500k and $5M, under 20 employees and hiring engineers" />
+                <button class="btn btn-primary" style="flex: 0 0 auto; padding: 0 20px; font-size: 13px;" onclick="parseAndRunConversationalICP()">Compile ICP &amp; Launch</button>
             </div>
 
             <!-- Structured ICP Criteria Breakdown -->
-            <div id="parsed-icp-summary" style="margin-top: 14px; padding: 12px; background: #1e293b; border-radius: 8px; font-size: 12px; color: #cbd5e1; border: 1px solid #334155; display: flex; flex-wrap: wrap; gap: 16px; align-items: center;">
-                <div><strong>Target:</strong> <span id="icp-target-lbl" style="color: #60a5fa;">B2B SaaS Founders</span></div>
-                <div><strong>Geography:</strong> <span id="icp-geo-lbl" style="color: #34d399;">United States, Europe, UAE</span></div>
-                <div><strong>Team Size:</strong> <span style="color: #fbbf24;">1-20 employees</span></div>
-                <div><strong>Stage:</strong> <span style="color: #c084fc;">Pre-Seed / Seed ($500K-$5M)</span></div>
-                <div><strong>Required Signals:</strong> <span style="color: #f472b6;">👨‍💻 Hiring Engineers • 💰 Recent Funding</span></div>
-                <div><strong>Min Fit Score:</strong> <span style="color: #38bdf8;">80+</span></div>
+            <div id="parsed-icp-summary" style="margin-top: 12px; padding: 10px 14px; background: var(--surface-subtle); border-radius: 6px; font-size: 12px; color: var(--text-secondary); border: 1px solid var(--border-color); display: flex; flex-wrap: wrap; gap: 18px; align-items: center;">
+                <div><strong style="color: var(--text-primary);">Target:</strong> <span id="icp-target-lbl">B2B SaaS Founders</span></div>
+                <div><strong style="color: var(--text-primary);">Geography:</strong> <span id="icp-geo-lbl">United States, Europe, UAE</span></div>
+                <div><strong style="color: var(--text-primary);">Team Size:</strong> <span>1-20 employees</span></div>
+                <div><strong style="color: var(--text-primary);">Stage:</strong> <span>Pre-Seed / Seed ($500K-$5M)</span></div>
+                <div><strong style="color: var(--text-primary);">Signals:</strong> <span>Hiring Engineers, Recent Funding</span></div>
+                <div><strong style="color: var(--text-primary);">Min Score:</strong> <span>80+</span></div>
             </div>
         </div>
 
         <!-- Revenue Acquisition Funnel -->
         <div class="funnel-container">
-            <div class="funnel-title">📊 Revenue Acquisition Funnel</div>
+            <div class="funnel-title">Pipeline Conversion Funnel</div>
             <div class="funnel-flow">
                 <div class="funnel-step">
                     <div class="funnel-val" id="funnel-discovered">0</div>
                     <div class="funnel-lbl">1. Discovered</div>
                 </div>
-                <div class="funnel-arrow">➔</div>
+                <div class="funnel-arrow">&rarr;</div>
                 <div class="funnel-step active">
                     <div class="funnel-val" id="funnel-qualified">0</div>
                     <div class="funnel-lbl">2. ICP Qualified</div>
                 </div>
-                <div class="funnel-arrow">➔</div>
+                <div class="funnel-arrow">&rarr;</div>
                 <div class="funnel-step active">
                     <div class="funnel-val" id="funnel-mx">0</div>
                     <div class="funnel-lbl">3. MX Verified</div>
                 </div>
-                <div class="funnel-arrow">➔</div>
+                <div class="funnel-arrow">&rarr;</div>
                 <div class="funnel-step">
                     <div class="funnel-val" id="funnel-sent">0</div>
                     <div class="funnel-lbl">4. Emails Sent</div>
                 </div>
-                <div class="funnel-arrow">➔</div>
+                <div class="funnel-arrow">&rarr;</div>
                 <div class="funnel-step">
                     <div class="funnel-val" id="funnel-replies">0</div>
                     <div class="funnel-lbl">5. Replies</div>
                 </div>
-                <div class="funnel-arrow">➔</div>
+                <div class="funnel-arrow">&rarr;</div>
                 <div class="funnel-step success">
                     <div class="funnel-val" id="funnel-meetings">0</div>
                     <div class="funnel-lbl">6. Meetings</div>
@@ -1317,14 +1332,14 @@ def serve_dashboard():
         </div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-            <h2 style="font-size: 18px; margin: 0;">Captured ICP Founders & Investors</h2>
+            <h2 style="font-size: 16px; font-weight: 600; margin: 0;">Verified Prospects</h2>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button class="btn" style="background: #8b5cf6; color: white; width: auto; padding: 10px 16px;" onclick="openInviteModal()">👥 Invite Team & Users</button>
-                <button class="btn" style="background: #10b981; color: white; width: auto; padding: 10px 16px;" onclick="downloadCSVExport()">📊 Export to Excel / CSV</button>
-                <button class="btn" style="background: #0284c7; color: white; width: auto; padding: 10px 16px;" onclick="downloadJSONExport()">📁 Export JSON</button>
-                <button class="btn" style="background: #ef4444; color: white; width: auto; padding: 10px 16px;" onclick="clearStaleLeadsAndRescan()">🧹 Purge & Rescan</button>
-                <button class="btn" style="background: #a78bfa; color: white; width: auto; padding: 10px 16px;" onclick="openDiscoverModal()">🔍 Discover Leads</button>
-                <button class="btn" style="background: var(--accent-color); color: white; width: auto; padding: 10px 16px;" onclick="fetchLeads()">Refresh</button>
+                <button class="btn btn-secondary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="openInviteModal()">Invite Team</button>
+                <button class="btn btn-secondary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="downloadCSVExport()">Export CSV</button>
+                <button class="btn btn-secondary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="downloadJSONExport()">Export JSON</button>
+                <button class="btn btn-remove" style="flex: 0 0 auto; padding: 8px 14px;" onclick="clearStaleLeadsAndRescan()">Purge &amp; Rescan</button>
+                <button class="btn btn-primary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="openDiscoverModal()">Discover Leads</button>
+                <button class="btn btn-secondary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="fetchLeads()">Refresh</button>
             </div>
         </div>
 
@@ -1332,22 +1347,22 @@ def serve_dashboard():
     <div class="modal-overlay" id="invite-modal" style="display: none;">
         <div class="modal-content" style="max-width: 520px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                <h2 style="margin: 0; color: #60a5fa;">👥 Invite Users to Multi-Tenant SaaS</h2>
-                <button onclick="closeInviteModal()" style="background: none; border: none; color: #94a3b8; font-size: 20px; cursor: pointer;">✕</button>
+                <h2 style="margin: 0; color: var(--text-primary);">Invite Workspace Members</h2>
+                <button onclick="closeInviteModal()" style="background: none; border: none; color: var(--text-secondary); font-size: 18px; cursor: pointer;">&times;</button>
             </div>
-            <p style="color: #94a3b8; font-size: 13px; margin-top: 0;">Invite team members, clients, or founders to collaborate in your organization workspace.</p>
+            <p style="color: var(--text-secondary); font-size: 13px; margin-top: 0;">Invite team members or clients to collaborate in your organization workspace.</p>
             
-            <label style="font-size: 12px; font-weight: 700; color: #cbd5e1;">Target Email Address</label>
-            <input type="email" id="invite-email-input" placeholder="colleague@company.com or client@startup.com" />
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">Email Address</label>
+            <input type="email" id="invite-email-input" placeholder="colleague@company.com" />
             
-            <label style="font-size: 12px; font-weight: 700; color: #cbd5e1;">Assign Role</label>
-            <select id="invite-role-input" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #090d16; color: white; margin: 8px 0 16px 0;">
-                <option value="MEMBER">Member (Can manage ICPs & Outreach)</option>
-                <option value="ADMIN">Admin (Full Workspace Management)</option>
+            <label style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">Role</label>
+            <select id="invite-role-input" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); margin: 8px 0 16px 0;">
+                <option value="MEMBER">Member (Manage ICPs &amp; Outreach)</option>
+                <option value="ADMIN">Admin (Full Workspace Access)</option>
             </select>
             
             <div style="display: flex; gap: 10px;">
-                <button class="btn btn-send" style="padding: 12px;" onclick="sendTeamInvite()">⚡ Send Email Invite & Generate Link</button>
+                <button class="btn btn-primary" style="padding: 10px;" onclick="sendTeamInvite()">Send Invite &amp; Generate Link</button>
                 <button class="btn btn-remove" style="padding: 12px;" onclick="closeInviteModal()">Cancel</button>
             </div>
 
@@ -1548,7 +1563,7 @@ def serve_dashboard():
                     const score = lead.icp_score || 90;
                     const icpBadge = document.createElement('div');
                     icpBadge.className = 'icp-score-badge';
-                    icpBadge.innerHTML = `🎯 ICP Fit: <strong>${{score}}/100</strong> (TIER A)`;
+                    icpBadge.innerHTML = `ICP Fit: <strong>${{score}}/100</strong> &middot; Tier A`;
 
                     const founderInfo = document.createElement('div');
                     founderInfo.className = 'founder-info';
@@ -1567,12 +1582,12 @@ def serve_dashboard():
                         liLink.style.display = 'inline-flex';
                         liLink.style.alignItems = 'center';
                         liLink.style.gap = '4px';
-                        liLink.style.color = '#60a5fa';
-                        liLink.style.textDecoration = 'none';
+                        liLink.style.color = '#d4d4d8';
+                        liLink.style.textDecoration = 'underline';
                         liLink.style.fontSize = '12px';
-                        liLink.style.fontWeight = '600';
+                        liLink.style.fontWeight = '500';
                         liLink.style.marginTop = '4px';
-                        liLink.innerHTML = '👔 Direct Verified LinkedIn Profile ↗';
+                        liLink.innerHTML = 'LinkedIn Profile &nearr;';
                         founderInfo.appendChild(document.createElement('br'));
                         founderInfo.appendChild(liLink);
                     }}
@@ -1581,9 +1596,9 @@ def serve_dashboard():
                     const emailRiskBox = document.createElement('div');
                     emailRiskBox.className = 'email-risk-box';
                     emailRiskBox.innerHTML = `
-                        <div>🛡 Domain MX: <strong style="color: #10b981">${{lead.domain_mx_status || 'VALID'}}</strong></div>
+                        <div>Domain MX: <strong style="color: #4ade80">${{lead.domain_mx_status || 'VALID'}}</strong></div>
                         <div>Mailbox: <strong>${{lead.mailbox_verification_status || 'VERIFIED_EXTRACTED'}}</strong></div>
-                        <div>Risk Level: <strong style="color: #10b981">${{lead.email_risk || 'LOW'}}</strong></div>
+                        <div>Risk: <strong style="color: #4ade80">${{lead.email_risk || 'LOW'}}</strong></div>
                         <div>Source: <strong>${{lead.email_source || 'company_website'}}</strong></div>
                     `;
 
@@ -1593,7 +1608,7 @@ def serve_dashboard():
                     
                     let trigList = [];
                     try {{ trigList = JSON.parse(lead.buying_triggers || '[]'); }} catch(e) {{}}
-                    if (!trigList.length) trigList = ["⚡ Engineering Expansion", "💰 Early Stage SaaS"];
+                    if (!trigList.length) trigList = ["Active Growth Signal"];
                     trigList.forEach(t => {{
                         const tag = document.createElement('span');
                         tag.className = 'tag tag-trigger';
@@ -1603,7 +1618,6 @@ def serve_dashboard():
 
                     let painList = [];
                     try {{ painList = JSON.parse(lead.pain_signals || '[]'); }} catch(e) {{}}
-                    if (!painList.length) painList = ["🔥 High US/EU Dev Salary Drag"];
                     painList.forEach(p => {{
                         const tag = document.createElement('span');
                         tag.className = 'tag tag-pain';
@@ -1611,34 +1625,34 @@ def serve_dashboard():
                         tagGroup.appendChild(tag);
                     }});
 
-                    // Why We Recommend This Lead Box (Evidence Moat)
+                    // Qualification Rationale Box
                     const whyBox = document.createElement('div');
-                    whyBox.style.background = '#090d16';
-                    whyBox.style.border = '1px solid #1e293b';
-                    whyBox.style.borderRadius = '8px';
+                    whyBox.style.background = 'var(--bg-color)';
+                    whyBox.style.border = '1px solid var(--border-color)';
+                    whyBox.style.borderRadius = '6px';
                     whyBox.style.padding = '10px 12px';
                     whyBox.style.fontSize = '11px';
-                    whyBox.style.color = '#cbd5e1';
-                    whyBox.style.margin = '8px 0 12px 0';
+                    whyBox.style.color = 'var(--text-secondary)';
+                    whyBox.style.margin = '8px 0 10px 0';
                     const firstName = (lead.founder_name || 'Founder').split(' ')[0];
                     whyBox.innerHTML = `
-                        <div style="font-weight: 700; color: #60a5fa; margin-bottom: 4px;">💡 Why We're Recommending ${{firstName}}:</div>
+                        <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">Qualification Summary (${{firstName}})</div>
                         <div style="display: flex; flex-direction: column; gap: 3px;">
-                            <span>✓ Target ICP: Named Founder @ ${{lead.company_name}} (&lt;10 team size, ${{lead.location}})</span>
-                            <span>✓ 0-Bounce Shield: Live DNS MX server validated</span>
-                            <span>✓ Active Intent Signal: ${{trigList[0] ? trigList[0] : 'Active Development'}}</span>
-                            <span>✓ Direct Profile: 100% Non-404 LinkedIn (/in/ handle)</span>
+                            <span>&bull; ICP Match: Decision Maker @ ${{lead.company_name}} (${{lead.location}})</span>
+                            <span>&bull; Deliverability: Live DNS MX record validated</span>
+                            <span>&bull; Signal: ${{trigList[0] ? trigList[0] : 'Verified Company Activity'}}</span>
+                            <span>&bull; Identity: Direct LinkedIn /in/ profile verified</span>
                         </div>
                     `;
 
                     // Anti-Hallucination Evidence Provenance Box
                     const evidenceBox = document.createElement('div');
-                    evidenceBox.style.background = '#091322';
-                    evidenceBox.style.border = '1px solid #1e3a8a';
-                    evidenceBox.style.borderRadius = '8px';
+                    evidenceBox.style.background = 'var(--bg-color)';
+                    evidenceBox.style.border = '1px solid var(--border-color)';
+                    evidenceBox.style.borderRadius = '6px';
                     evidenceBox.style.padding = '8px 12px';
                     evidenceBox.style.fontSize = '11px';
-                    evidenceBox.style.color = '#cbd5e1';
+                    evidenceBox.style.color = 'var(--text-secondary)';
                     evidenceBox.style.margin = '8px 0';
 
                     const evList = lead.evidence || [];
@@ -1648,31 +1662,31 @@ def serve_dashboard():
                             const discDate = (ev.date_discovered || '').split('T')[0] || 'Verified';
                             const srcUrl = ev.source_url || `https://${{lead.domain}}`;
                             return `
-                                <div style="margin-top: 4px; padding: 4px 6px; background: #040914; border-radius: 4px; border-left: 2px solid #3b82f6;">
-                                    <div style="display: flex; justify-content: space-between; font-weight: 600; color: #60a5fa; font-size: 10px;">
-                                        <span>[${{ev.signal_type || 'TRIGGER'}}] <a href="${{srcUrl}}" target="_blank" rel="noopener noreferrer" style="color: #60a5fa; text-decoration: underline;">Source Link ↗</a></span>
-                                        <span style="color: #34d399;">${{confPct}}% Conf | Discovered: ${{discDate}}</span>
+                                <div style="margin-top: 6px; padding: 6px 8px; background: var(--surface-subtle); border-radius: 4px; border-left: 2px solid #52525b;">
+                                    <div style="display: flex; justify-content: space-between; font-weight: 600; color: var(--text-primary); font-size: 10px;">
+                                        <span>[${{ev.signal_type || 'TRIGGER'}}] <a href="${{srcUrl}}" target="_blank" rel="noopener noreferrer" style="color: #d4d4d8; text-decoration: underline;">Source &nearr;</a></span>
+                                        <span style="color: #4ade80;">${{confPct}}% Conf &middot; ${{discDate}}</span>
                                     </div>
-                                    <div style="color: #94a3b8; font-style: italic; margin-top: 2px; font-size: 10px;">"${{(ev.evidence_extracted || '').slice(0, 160)}}"</div>
+                                    <div style="color: var(--text-secondary); font-style: italic; margin-top: 2px; font-size: 10px;">"${{(ev.evidence_extracted || '').slice(0, 160)}}"</div>
                                 </div>
                             `;
                         }}).join('');
 
                         evidenceBox.innerHTML = `
-                            <div style="font-weight: 700; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                                <span>🛡️ Anti-Hallucination Gate: ${{evList.length}} Verified Proof Point(s)</span>
-                                <span style="font-size: 9px; background: #064e3b; color: #6ee7b7; padding: 1px 6px; border-radius: 8px; font-weight: 700;">PROVENANCE VERIFIED</span>
+                            <div style="font-weight: 600; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+                                <span>Source Provenance (${{evList.length}} Verified)</span>
+                                <span style="font-size: 9px; background: rgba(22, 163, 74, 0.12); color: #4ade80; border: 1px solid rgba(22, 163, 74, 0.25); padding: 1px 6px; border-radius: 4px; font-weight: 600;">VERIFIED</span>
                             </div>
                             ${{evItemsHtml}}
                         `;
                     }} else {{
                         evidenceBox.innerHTML = `
-                            <div style="font-weight: 700; color: #38bdf8; display: flex; justify-content: space-between; align-items: center;">
-                                <span>🛡️ Anti-Hallucination Gate: Grounded</span>
-                                <span style="font-size: 9px; background: #064e3b; color: #6ee7b7; padding: 1px 6px; border-radius: 8px; font-weight: 700;">PASSED</span>
+                            <div style="font-weight: 600; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center;">
+                                <span>Source Provenance</span>
+                                <span style="font-size: 9px; background: rgba(22, 163, 74, 0.12); color: #4ade80; border: 1px solid rgba(22, 163, 74, 0.25); padding: 1px 6px; border-radius: 4px; font-weight: 600;">GROUNDED</span>
                             </div>
-                            <div style="margin-top: 3px; color: #94a3b8; font-size: 10px;">
-                                Zero unverified pain points assumed. Statements grounded in public registry & domain checks.
+                            <div style="margin-top: 3px; color: var(--text-secondary); font-size: 10px;">
+                                Copy grounded strictly in verified company summary and domain checks.
                             </div>
                         `;
                     }}
@@ -1701,20 +1715,20 @@ def serve_dashboard():
                         
                         const statusSent = document.createElement('div');
                         statusSent.className = 'status-sent';
-                        statusSent.textContent = hasSmtp ? `✉ SENT VIA GMAIL SMTP (${{smtpUser}})` : '✉ SENT VIA RESEND';
+                        statusSent.textContent = hasSmtp ? `SENT VIA GMAIL SMTP (${{smtpUser}})` : 'SENT VIA RESEND';
                         card.appendChild(statusSent);
 
                         if (lead.outcome_status && lead.outcome_status !== 'PENDING') {{
                             const outcomeBadge = document.createElement('div');
                             if (lead.outcome_status === 'MEETING_BOOKED') {{
                                 outcomeBadge.className = 'outcome-badge outcome-meeting';
-                                outcomeBadge.textContent = '🎉 MEETING BOOKED';
+                                outcomeBadge.textContent = 'MEETING BOOKED';
                             }} else if (lead.outcome_status === 'REPLIED_INTERESTED') {{
                                 outcomeBadge.className = 'outcome-badge outcome-interested';
-                                outcomeBadge.textContent = '💬 REPLIED (INTERESTED)';
+                                outcomeBadge.textContent = 'REPLIED (INTERESTED)';
                             }} else {{
                                 outcomeBadge.className = 'outcome-badge outcome-not';
-                                outcomeBadge.textContent = '⛔ NOT INTERESTED';
+                                outcomeBadge.textContent = 'NOT INTERESTED';
                             }}
                             card.appendChild(outcomeBadge);
                         }} else {{
@@ -1725,17 +1739,17 @@ def serve_dashboard():
 
                             const btnInt = document.createElement('button');
                             btnInt.className = 'btn btn-outcome-interested';
-                            btnInt.textContent = '💬 Log Reply';
+                            btnInt.textContent = 'Log Reply';
                             btnInt.onclick = () => logOutcome(lead.id, 'REPLIED_INTERESTED');
 
                             const btnMeet = document.createElement('button');
                             btnMeet.className = 'btn btn-outcome-meeting';
-                            btnMeet.textContent = '📅 Meeting Booked';
+                            btnMeet.textContent = 'Meeting Booked';
                             btnMeet.onclick = () => logOutcome(lead.id, 'MEETING_BOOKED');
 
                             const btnNot = document.createElement('button');
                             btnNot.className = 'btn btn-outcome-not';
-                            btnNot.textContent = '⛔ Pass';
+                            btnNot.textContent = 'Pass';
                             btnNot.onclick = () => logOutcome(lead.id, 'NOT_INTERESTED');
 
                             outcomeGroup.appendChild(btnInt);
@@ -1751,12 +1765,12 @@ def serve_dashboard():
                         
                         const sendBtn = document.createElement('button');
                         sendBtn.className = 'btn btn-send';
-                        sendBtn.innerHTML = '✉ Send Email';
+                        sendBtn.innerHTML = 'Send Email';
                         sendBtn.onclick = () => sendEmail(lead.id, sendBtn);
 
                         const saveBtn = document.createElement('button');
                         saveBtn.className = 'btn btn-save';
-                        saveBtn.innerHTML = '💾 Save Pitch';
+                        saveBtn.innerHTML = 'Save Pitch';
                         saveBtn.onclick = () => savePitch(lead.id, saveBtn);
                         
                         const rmBtn = document.createElement('button');
@@ -1926,12 +1940,14 @@ def serve_dashboard():
             currentTargetType = type;
             document.querySelectorAll('.preset-btn').forEach(b => {{
                 if (b.parentNode === btnElem.parentNode) {{
-                    b.style.background = '#1e293b';
-                    b.style.color = '#94a3b8';
+                    b.style.background = 'var(--surface-subtle)';
+                    b.style.color = 'var(--text-secondary)';
+                    b.style.borderColor = 'var(--border-color)';
                 }}
             }});
-            btnElem.style.background = '#3b82f6';
-            btnElem.style.color = 'white';
+            btnElem.style.background = '#fafafa';
+            btnElem.style.color = '#09090b';
+            btnElem.style.borderColor = '#fafafa';
 
             const promptInput = document.getElementById('conversational-icp-prompt');
             if (type === 'customers') {{
@@ -1981,7 +1997,7 @@ def serve_dashboard():
                 const badge = document.getElementById('auto-scraper-badge');
                 if (badge) {{
                     badge.className = data.running ? 'status-badge connected' : 'status-badge disconnected';
-                    badge.textContent = data.running ? `AUTONOMOUS DAEMON: ACTIVE 🟢` : `AUTONOMOUS DAEMON: PAUSED 🔴`;
+                    badge.textContent = data.running ? 'DISCOVERY DAEMON: ACTIVE' : 'DISCOVERY DAEMON: PAUSED';
                 }}
             }} catch(e) {{}}
         }}
@@ -1990,7 +2006,7 @@ def serve_dashboard():
             try {{
                 const res = await fetch('/api/auto-scraper/toggle', {{ method: 'POST', headers: getHeaders() }});
                 const data = await res.json();
-                showToast(data.running ? 'Autonomous Discovery Resumed 🟢' : 'Autonomous Discovery Paused 🔴');
+                showToast(data.running ? 'Discovery Daemon Resumed' : 'Discovery Daemon Paused');
                 fetchAutoScraperStatus();
             }} catch(e) {{
                 showToast('Error toggling autonomous daemon', 'error');
