@@ -172,7 +172,7 @@ def init_db():
             ''')
         # Migration check for existing databases
         cursor = conn.execute("PRAGMA table_info(leads)")
-        columns = [row[1] for row in cursor.fetchall()]
+        columns = [row["name"] for row in cursor.fetchall()]
         new_cols = {
             'deliverability_score': 'INTEGER',
             'deliverability_status': 'TEXT',
@@ -181,14 +181,14 @@ def init_db():
             'icp_score': 'INTEGER DEFAULT 85',
             'buying_triggers': 'TEXT',
             'pain_signals': 'TEXT',
-            'domain_mx_status': 'TEXT DEFAULT "VALID"',
-            'mailbox_verification_status': 'TEXT DEFAULT "VERIFIED_EXTRACTED"',
-            'email_risk': 'TEXT DEFAULT "LOW"',
-            'email_source': 'TEXT DEFAULT "company_website"',
+            'domain_mx_status': "TEXT DEFAULT 'VALID'",
+            'mailbox_verification_status': "TEXT DEFAULT 'VERIFIED_EXTRACTED'",
+            'email_risk': "TEXT DEFAULT 'LOW'",
+            'email_source': "TEXT DEFAULT 'company_website'",
             'last_verified_at': 'TIMESTAMP',
             'sequence_step': 'INTEGER DEFAULT 1',
-            'outcome_status': 'TEXT DEFAULT "PENDING"',
-            'org_id': 'TEXT DEFAULT "org_default"'
+            'outcome_status': "TEXT DEFAULT 'PENDING'",
+            'org_id': "TEXT DEFAULT 'org_default'"
         }
         for col_name, col_type in new_cols.items():
             if col_name not in columns:
@@ -276,7 +276,7 @@ def init_db():
         # Run schema migration for existing connected_accounts tables
         try:
             cursor = conn.execute("PRAGMA table_info(connected_accounts)")
-            existing_acct_cols = {row[1] for row in cursor.fetchall()}
+            existing_acct_cols = {row["name"] for row in cursor.fetchall()}
             acct_cols_to_add = {
                 "sent_today": "INTEGER DEFAULT 0",
                 "last_sent_at": "TIMESTAMP",
@@ -308,7 +308,7 @@ def init_db():
         # Run schema migration for existing lead_evidence tables
         try:
             cursor = conn.execute("PRAGMA table_info(lead_evidence)")
-            existing_cols = {row[1] for row in cursor.fetchall()}
+            existing_cols = {row["name"] for row in cursor.fetchall()}
             cols_to_add = {
                 "source_url": "TEXT NOT NULL DEFAULT ''",
                 "evidence_extracted": "TEXT NOT NULL DEFAULT ''",
@@ -325,7 +325,7 @@ def init_db():
         # Run schema migration for leads (multi-tenant + WhatsApp/Phone + channel)
         try:
             cursor = conn.execute("PRAGMA table_info(leads)")
-            existing_lead_cols = {row[1] for row in cursor.fetchall()}
+            existing_lead_cols = {row["name"] for row in cursor.fetchall()}
             lead_cols_to_add = {
                 "org_id": "TEXT DEFAULT 'org_default'",
                 "phone": "TEXT DEFAULT ''",
@@ -341,7 +341,7 @@ def init_db():
         # Run schema migration for organizations (self-website onboarding metadata)
         try:
             cursor = conn.execute("PRAGMA table_info(organizations)")
-            existing_org_cols = {row[1] for row in cursor.fetchall()}
+            existing_org_cols = {row["name"] for row in cursor.fetchall()}
             org_cols_to_add = {
                 "website_url": "TEXT DEFAULT ''",
                 "industry": "TEXT DEFAULT ''",
@@ -591,7 +591,7 @@ def add_lead(lead_data: dict):
         with get_connection() as conn:
             cursor = conn.execute("SELECT id FROM leads WHERE (domain IS NOT NULL AND lower(domain) = ?) OR (email IS NOT NULL AND lower(email) = ?)", (domain, email))
             existing = cursor.fetchone()
-            target_id = existing[0] if existing else (lead_data.get('id') or str(uuid.uuid4())[:8])
+            target_id = existing["id"] if existing else (lead_data.get('id') or str(uuid.uuid4())[:8])
             lead_data['id'] = target_id
 
             conn.execute('''
