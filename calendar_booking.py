@@ -34,6 +34,22 @@ class CalendarBookingAgent:
         existing_bookings = database.get_meeting_bookings(org_id)
         booked_times = {b["start_time"] for b in existing_bookings if b["status"] == "CONFIRMED"}
 
+        # Query live Google Calendar freeBusy slots when OAuth is connected
+        from google_oauth import fetch_google_calendar_busy_slots
+        window_end = (now + timedelta(days=days_ahead + 1)).isoformat()
+        busy_intervals = fetch_google_calendar_busy_slots(org_id, now.isoformat(), window_end)
+
+        def _overlaps_busy(s_dt: datetime, e_dt: datetime) -> bool:
+            for b in busy_intervals:
+                try:
+                    b_start = datetime.fromisoformat(b["start"].replace("Z", "+00:00"))
+                    b_end = datetime.fromisoformat(b["end"].replace("Z", "+00:00"))
+                    if s_dt < b_end and e_dt > b_start:
+                        return True
+                except Exception:
+                    continue
+            return False
+
         available_slots = []
         for day_offset in range(1, days_ahead + 1):
             target_date = now + timedelta(days=day_offset)
@@ -48,7 +64,7 @@ class CalendarBookingAgent:
                 start_iso = slot_start.isoformat()
                 end_iso = slot_end.isoformat()
 
-                if start_iso not in booked_times:
+                if start_iso not in booked_times and not _overlaps_busy(slot_start, slot_end):
                     display_time = slot_start.strftime("%A, %b %d at %I:%M %p UTC")
                     available_slots.append({
                         "start_time": start_iso,
@@ -96,8 +112,21 @@ class CalendarBookingAgent:
         if not lead:
             raise ValueError(f"Lead {lead_id} not found")
 
-        # Generate default video meeting room link if not passed
-        final_link = meeting_link or f"https://meet.google.com/sdr-{lead_id[:6]}"
+        # Create real Google Calendar + Google Meet invite if OAuth is connected
+        from google_oauth import create_google_calendar_event
+        event_title = title or f"Discovery Call with {lead.get('founder_name')} & {lead.get('company_name')}"
+        gcal_res = None
+        if lead.get("email"):
+            gcal_res = create_google_calendar_event(
+                org_id=org_id,
+                summary=event_title,
+                start_iso=start_time,
+                end_iso=end_time,
+                attendee_email=lead["email"],
+                time_zone=time_zone,
+            )
+
+        final_link = (gcal_res or {}).get("hangout_link") or meeting_link or f"https://meet.google.com/sdr-{lead_id[:6]}"
 
         booking_record = {
             "org_id": org_id,
@@ -106,7 +135,7 @@ class CalendarBookingAgent:
             "start_time": start_time,
             "end_time": end_time,
             "time_zone": time_zone,
-            "title": title or f"Discovery Call with {lead.get('founder_name')} & {lead.get('company_name')}",
+            "title": event_title,
             "meeting_link": final_link,
             "status": "CONFIRMED",
             "explicit_prospect_agreement": True

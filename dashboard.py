@@ -77,7 +77,8 @@ app.add_middleware(
 # --- Auth Middleware & Tenant Context ---
 PUBLIC_API_PATHS = {
     "/api/health", "/api/auth/login", "/api/auth/register",
-    "/api/invites/info", "/api/invites/accept", "/api/unsubscribe"
+    "/api/invites/info", "/api/invites/accept", "/api/unsubscribe",
+    "/api/oauth/google/callback"
 }
 
 @app.middleware("http")
@@ -212,7 +213,8 @@ def escape_lead(lead: dict) -> dict:
 # --- Routes ---
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok"}
+    from database import is_postgres_mode
+    return {"status": "ok", "database_backend": "postgres" if is_postgres_mode() else "sqlite"}
 
 @app.get("/api/unsubscribe", response_class=HTMLResponse)
 def unsubscribe_endpoint(email: str = ""):
@@ -871,6 +873,53 @@ def route_channel_endpoint(payload: dict):
         "whatsapp_message": whatsapp_msg
     }
 
+# ==========================================
+# 1-CLICK GOOGLE OAUTH (GMAIL + CALENDAR)
+# ==========================================
+
+@app.get("/api/oauth/google/url")
+def google_oauth_url_endpoint(request: Request, org_id: str = "org_default"):
+    try:
+        from google_oauth import get_google_auth_url
+        effective_org = resolve_org_id(request, org_id)
+        auth_url = get_google_auth_url(effective_org)
+        return {"success": True, "auth_url": auth_url}
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+
+@app.get("/api/oauth/google/callback", response_class=HTMLResponse)
+def google_oauth_callback_endpoint(code: str = "", state: str = "", error: str = ""):
+    if error:
+        return HTMLResponse(f"<h3>Google OAuth Denied: {html.escape(error)}</h3>", status_code=400)
+    try:
+        from google_oauth import exchange_code_for_tokens
+        res = exchange_code_for_tokens(code, state)
+        acct = html.escape(res.get("account_email", ""))
+        return HTMLResponse(
+            f"""
+            <html><body style="font-family:system-ui;background:#09090b;color:#fafafa;padding:48px;text-align:center;">
+                <h2>Google Account Connected</h2>
+                <p style="color:#a1a1aa;">Connected <strong>{acct}</strong> for Gmail Outreach and Google Calendar.</p>
+                <a href="/" style="display:inline-block;margin-top:16px;padding:10px 18px;background:#fafafa;color:#09090b;border-radius:6px;text-decoration:none;font-weight:600;">Return to Workspace</a>
+            </body></html>
+            """
+        )
+    except Exception as e:
+        return HTMLResponse(f"<h3>OAuth Connection Failed: {html.escape(str(e))}</h3>", status_code=400)
+
+@app.get("/api/oauth/status")
+def google_oauth_status_endpoint(request: Request, org_id: str = "org_default"):
+    from google_oauth import get_google_connection, is_google_oauth_configured
+    effective_org = resolve_org_id(request, org_id)
+    conn_row = get_google_connection(effective_org)
+    return {
+        "success": True,
+        "google_oauth_configured": is_google_oauth_configured(),
+        "connected": bool(conn_row),
+        "account_email": conn_row["account_email"] if conn_row else "",
+        "status": conn_row["status"] if conn_row else ("NOT_CONNECTED" if is_google_oauth_configured() else "CREDENTIALS_REQUIRED")
+    }
+
 
 
 @app.get("/")
@@ -1481,6 +1530,13 @@ def serve_dashboard():
 
         <!-- Tab 4: Multi-Inbox Sender Pool & Rotation -->
         <div id="tab-senders" style="display: none;">
+            <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div>
+                    <h2 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 600;">1-Click Google Workspace (Gmail &amp; Calendar)</h2>
+                    <p id="google-oauth-status-lbl" style="margin: 0; font-size: 13px; color: var(--text-secondary);">Checking Google OAuth connection...</p>
+                </div>
+                <button class="btn btn-primary" style="flex: 0 0 auto; padding: 9px 16px;" onclick="connectGoogleOAuth()">Connect Google Account</button>
+            </div>
             <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 20px;">
                 <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">Sender Pool &amp; Daily Rotation</h2>
                 <p style="margin: 0 0 16px 0; font-size: 13px; color: var(--text-secondary);">Distribute outbound sequences across multiple warmed sender addresses with strict daily volume caps.</p>
@@ -2263,6 +2319,14 @@ def serve_dashboard():
         }}
 
         async function loadSenderAccounts() {{
+            const oauthLbl = document.getElementById('google-oauth-status-lbl');
+            try {{
+                const oRes = await fetch('/api/oauth/status', {{ headers: getHeaders() }});
+                const oData = await oRes.json();
+                if (oauthLbl) {{
+                    oauthLbl.textContent = oData.connected ? `Connected: ${{oData.account_email}}` : `Status: ${{oData.status}}`;
+                }}
+            }} catch(e) {{}}
             const list = document.getElementById('senders-list');
             const res = await fetch('/api/sender-accounts', {{ headers: getHeaders() }});
             const data = await res.json();
@@ -2295,6 +2359,20 @@ def serve_dashboard():
                 row.appendChild(right);
                 list.appendChild(row);
             }});
+        }}
+
+        async function connectGoogleOAuth() {{
+            try {{
+                const res = await fetch('/api/oauth/google/url', {{ headers: getHeaders() }});
+                const data = await res.json();
+                if (data.success && data.auth_url) {{
+                    window.location.href = data.auth_url;
+                }} else {{
+                    showToast(data.error || 'Google OAuth credentials not configured', 'error');
+                }}
+            }} catch(e) {{
+                showToast('Failed to initiate Google OAuth', 'error');
+            }}
         }}
 
         async function addSenderAccount() {{

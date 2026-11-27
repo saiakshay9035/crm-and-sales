@@ -56,4 +56,9 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str = ""
     WEBHOOK_SECRET: str = ""
 
+    # 1-Click Google OAuth (Gmail + Google Calendar)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:5050/api/oauth/google/callback"
+
 settings = Settings()

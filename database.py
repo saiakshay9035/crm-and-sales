@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -7,7 +8,131 @@ import threading
 DB_PATH = os.environ.get('DB_PATH', 'leads.db')
 _lock = threading.RLock()
 
+
+def is_postgres_mode() -> bool:
+    """Returns True when NEON_DSN (PostgreSQL) is configured and not overridden for local tests."""
+    if os.environ.get('USE_SQLITE', '').strip() == '1':
+        return False
+    dsn = os.environ.get('NEON_DSN', '').strip()
+    if not dsn:
+        try:
+            from config import settings
+            dsn = (settings.NEON_DSN or '').strip()
+        except Exception:
+            dsn = ''
+    return bool(dsn and dsn.startswith(('postgres://', 'postgresql://')))
+
+
+def _get_neon_dsn() -> str:
+    dsn = os.environ.get('NEON_DSN', '').strip()
+    if not dsn:
+        from config import settings
+        dsn = (settings.NEON_DSN or '').strip()
+    return dsn
+
+
+def _replace_qmarks_outside_quotes(sql: str) -> str:
+    """Replaces SQLite ? placeholders with Postgres %s outside single-quoted strings."""
+    out = []
+    in_single = False
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'":
+            in_single = not in_single
+            out.append(ch)
+        elif ch == '?' and not in_single:
+            out.append('%s')
+        else:
+            out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def translate_sql_for_postgres(sql: str) -> str:
+    """Translates SQLite-dialect SQL into PostgreSQL-compatible SQL."""
+    s = sql.strip()
+
+    # PRAGMA table_info(table_name) -> information_schema.columns
+    pragma_match = re.match(r"PRAGMA\s+table_info\(\s*([a-zA-Z0-9_]+)\s*\)", s, flags=re.IGNORECASE)
+    if pragma_match:
+        tbl = pragma_match.group(1)
+        return f"SELECT 0 AS cid, column_name AS name FROM information_schema.columns WHERE table_name = '{tbl}'"
+
+    s = re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT", "SERIAL PRIMARY KEY", s, flags=re.IGNORECASE)
+    s = re.sub(r"datetime\(\s*scheduled_for\s*\)\s*<=\s*datetime\(\s*\?\s*\)", "scheduled_for::timestamptz <= %s::timestamptz", s, flags=re.IGNORECASE)
+
+    # INSERT OR IGNORE -> ON CONFLICT DO NOTHING
+    if re.search(r"INSERT\s+OR\s+IGNORE\s+INTO", s, flags=re.IGNORECASE):
+        s = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", s, flags=re.IGNORECASE)
+        s = s.rstrip(";") + " ON CONFLICT DO NOTHING"
+
+    # INSERT OR REPLACE -> ON CONFLICT ... DO UPDATE (for tables with known PK/unique keys)
+    if re.search(r"INSERT\s+OR\s+REPLACE\s+INTO\s+([a-zA-Z0-9_]+)", s, flags=re.IGNORECASE):
+        tbl_m = re.search(r"INSERT\s+OR\s+REPLACE\s+INTO\s+([a-zA-Z0-9_]+)\s*\(([^)]+)\)", s, flags=re.IGNORECASE | re.DOTALL)
+        s = re.sub(r"INSERT\s+OR\s+REPLACE\s+INTO", "INSERT INTO", s, flags=re.IGNORECASE)
+        if tbl_m:
+            tbl_name = tbl_m.group(1).lower()
+            cols = [c.strip() for c in tbl_m.group(2).split(",")]
+            conflict_target = "(org_id, lead_id, sequence_id)" if tbl_name == "prospect_sequence_states" else "(id)"
+            updates = ", ".join([f"{c} = EXCLUDED.{c}" for c in cols if c not in ("id", "org_id", "lead_id", "sequence_id")])
+            if updates:
+                s = s.rstrip(";") + f" ON CONFLICT {conflict_target} DO UPDATE SET {updates}"
+            else:
+                s = s.rstrip(";") + f" ON CONFLICT {conflict_target} DO NOTHING"
+
+    return _replace_qmarks_outside_quotes(s)
+
+
+class PostgresCursorWrapper:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+
+class PostgresConnectionWrapper:
+    def __init__(self, dsn: str):
+        import psycopg2
+        import psycopg2.extras
+        self._conn = psycopg2.connect(dsn, cursor_factory=psycopg2.extras.RealDictCursor)
+
+    def execute(self, sql: str, params=()):
+        pg_sql = translate_sql_for_postgres(sql)
+        cur = self._conn.cursor()
+        cur.execute(pg_sql, params or ())
+        return PostgresCursorWrapper(cur)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type:
+            self._conn.rollback()
+        self._conn.close()
+
+
 def get_connection():
+    if is_postgres_mode():
+        try:
+            return PostgresConnectionWrapper(_get_neon_dsn())
+        except Exception as e:
+            import logging
+            logging.getLogger("database").warning(f"[DB] Postgres connection unavailable ({e}); falling back to SQLite {DB_PATH}")
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
