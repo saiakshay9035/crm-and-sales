@@ -52,12 +52,16 @@ send_limiter = RateLimiter(max_requests=5, window_seconds=60)
 async def lifespan(app: FastAPI):
     print("Initializing Database...")
     init_db()
-    print("Starting Autonomous ICP Scraping Daemon...")
-    worker_instance.start()
+    if not getattr(settings, "EXTERNAL_WORKER_MODE", False):
+        print("Starting Autonomous ICP Scraping Daemon...")
+        worker_instance.start()
+    else:
+        print("EXTERNAL_WORKER_MODE=True: skipping in-process daemon (using Celery worker).")
     print("Dashboard Startup Complete.")
     yield
-    print("Stopping Autonomous ICP Scraping Daemon...")
-    worker_instance.stop()
+    if not getattr(settings, "EXTERNAL_WORKER_MODE", False):
+        print("Stopping Autonomous ICP Scraping Daemon...")
+        worker_instance.stop()
     print("Dashboard Shutdown Complete.")
 
 
@@ -668,11 +672,25 @@ async def inbound_email_webhook(request: Request):
 
 @app.post("/api/webhooks/gmail-push")
 def gmail_push_webhook(payload: dict):
-    """Gmail Cloud Pub/Sub push notification listener."""
+    """Gmail Cloud Pub/Sub push notification listener with live history.list sync."""
     try:
-        message_data = payload.get("message", {})
-        history_id = message_data.get("historyId", str(uuid.uuid4()))
-        return {"success": True, "provider": "GMAIL_PUSH", "history_id": history_id}
+        import base64
+        from google_oauth import sync_gmail_history
+
+        message_obj = payload.get("message", {})
+        email_address = payload.get("emailAddress", "me")
+        history_id = str(message_obj.get("historyId", ""))
+
+        # Decode standard Google Cloud Pub/Sub base64 JSON data if present
+        b64_data = message_obj.get("data", "")
+        if b64_data:
+            pad = "=" * (-len(b64_data) % 4)
+            decoded = json.loads(base64.urlsafe_b64decode(b64_data + pad).decode("utf-8"))
+            email_address = decoded.get("emailAddress", email_address)
+            history_id = str(decoded.get("historyId", history_id))
+
+        sync_res = sync_gmail_history(email_address, history_id) if history_id else {"synced": 0, "status": "NO_HISTORY_ID"}
+        return {"success": True, "provider": "GMAIL_PUSH", "history_id": history_id, **sync_res}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 

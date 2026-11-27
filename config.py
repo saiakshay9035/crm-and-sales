@@ -61,4 +61,8 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:5050/api/oauth/google/callback"
 
+    # Distributed Worker & Redis Settings
+    REDIS_URL: str = "redis://localhost:6379/0"
+    EXTERNAL_WORKER_MODE: bool = False
+
 settings = Settings()

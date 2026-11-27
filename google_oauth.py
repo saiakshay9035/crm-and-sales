@@ -218,3 +218,102 @@ def create_google_calendar_event(
     except Exception as e:
         logger.warning(f"[Google Calendar] Event creation error: {e}")
     return None
+
+
+GMAIL_HISTORY_URL = "https://gmail.googleapis.com/gmail/v1/users/me/history"
+GMAIL_MESSAGE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+
+
+def _decode_b64url(data: str) -> str:
+    import base64
+    if not data:
+        return ""
+    pad = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + pad).decode("utf-8", errors="replace")
+
+
+def _extract_gmail_body(payload: dict) -> str:
+    if not payload:
+        return ""
+    body_data = (payload.get("body") or {}).get("data")
+    if body_data:
+        return _decode_b64url(body_data)
+    for part in payload.get("parts") or []:
+        if part.get("mimeType") == "text/plain" and (part.get("body") or {}).get("data"):
+            return _decode_b64url(part["body"]["data"])
+    for part in payload.get("parts") or []:
+        nested = _extract_gmail_body(part)
+        if nested:
+            return nested
+    return ""
+
+
+def sync_gmail_history(email_address: str, history_id: str, org_id: str = "org_default") -> Dict[str, Any]:
+    """
+    Syncs new inbound messages from Gmail API users.history.list and routes
+    them into Agent 8 (ConversationIntelligenceAgent).
+    """
+    conn_row = None
+    with database.get_connection() as conn:
+        if email_address and email_address != "me":
+            cur = conn.execute(
+                "SELECT * FROM calendar_connections WHERE lower(account_email) = ? AND provider = 'GOOGLE' AND status = 'CONNECTED' ORDER BY created_at DESC LIMIT 1",
+                (email_address.strip().lower(),),
+            )
+            r = cur.fetchone()
+            conn_row = dict(r) if r else None
+    if not conn_row:
+        conn_row = get_google_connection(org_id)
+
+    if not conn_row or not conn_row.get("access_token"):
+        return {"synced": 0, "status": "NO_GOOGLE_CONNECTION"}
+
+    resolved_org = conn_row.get("org_id") or org_id
+    access_token = decrypt_secret(conn_row["access_token"])
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    hist_res = requests.get(
+        GMAIL_HISTORY_URL,
+        headers=headers,
+        params={"startHistoryId": history_id, "historyTypes": "messageAdded"},
+        timeout=10,
+    )
+    if hist_res.status_code != 200:
+        return {"synced": 0, "status": f"HISTORY_ERROR_{hist_res.status_code}"}
+
+    from conversation_intelligence import conversation_agent
+    processed = 0
+    for record in hist_res.json().get("history", []):
+        for added in record.get("messagesAdded", []):
+            msg_id = (added.get("message") or {}).get("id")
+            if not msg_id:
+                continue
+            msg_res = requests.get(f"{GMAIL_MESSAGE_URL}/{msg_id}", headers=headers, params={"format": "full"}, timeout=10)
+            if msg_res.status_code != 200:
+                continue
+            msg_json = msg_res.json()
+            payload = msg_json.get("payload", {})
+            hdrs = {h["name"].lower(): h["value"] for h in payload.get("headers", []) if "name" in h and "value" in h}
+            sender = hdrs.get("from", "")
+            recipient = hdrs.get("to", conn_row.get("account_email", ""))
+            subject = hdrs.get("subject", "")
+            rfc_msg_id = hdrs.get("message-id", msg_id)
+            in_reply_to = hdrs.get("in-reply-to")
+            references = hdrs.get("references")
+            body_text = _extract_gmail_body(payload) or msg_json.get("snippet", "")
+            if sender and body_text:
+                conversation_agent.process_inbound_email(
+                    sender_email=sender,
+                    recipient_email=recipient,
+                    subject=subject,
+                    body_text=body_text,
+                    message_id=rfc_msg_id,
+                    in_reply_to=in_reply_to,
+                    references_header=references,
+                    provider="GMAIL_PUSH",
+                    org_id=resolved_org,
+                    raw_payload=msg_json,
+                )
+                processed += 1
+
+    return {"synced": processed, "status": "OK", "history_id": history_id}

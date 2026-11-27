@@ -97,6 +97,26 @@ class AIQualificationAgent:
         elif "next year" in conv_text or "later" in conv_text:
             timeline = "LONG_TERM (> 6 Months)"
 
+        # 5. Structured LLM BANT Augmentation (strictly fills only explicitly stated fields)
+        if conv_text.strip() and "UNKNOWN" in (budget, authority, need, timeline):
+            from enricher import AIProspectEnricher
+            bant_prompt = (
+                "Extract BANT qualification from this B2B conversation. "
+                "CRITICAL ANTI-HALLUCINATION RULE: If a field is NOT explicitly stated, return \"UNKNOWN\". Never guess.\n"
+                "Return ONLY JSON with keys: budget, authority, need, timeline.\n\n"
+                f"Role: {lead.get('founder_title', '')}\nConversation: {conv_text[:1500]}"
+            )
+            llm_bant = AIProspectEnricher().complete_json(bant_prompt)
+            if llm_bant:
+                if budget == "UNKNOWN" and llm_bant.get("budget") and str(llm_bant["budget"]).upper() != "UNKNOWN":
+                    budget = f"CONFIRMED ({llm_bant['budget']})"
+                if authority == "UNKNOWN" and llm_bant.get("authority") and str(llm_bant["authority"]).upper() != "UNKNOWN":
+                    authority = str(llm_bant["authority"])
+                if need == "UNKNOWN" and llm_bant.get("need") and str(llm_bant["need"]).upper() != "UNKNOWN":
+                    need = f"ACTIVE_INTEREST ({llm_bant['need']})"
+                if timeline == "UNKNOWN" and llm_bant.get("timeline") and str(llm_bant["timeline"]).upper() != "UNKNOWN":
+                    timeline = str(llm_bant["timeline"])
+
         # Calculate Fit Score based on verified parameters
         score = 0
         if "HIGH" in authority:

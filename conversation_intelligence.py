@@ -252,6 +252,11 @@ class ConversationIntelligenceAgent:
                 requires_human_approval=True
             )
 
+        # Structured LLM Classification for nuanced replies when configured
+        llm_cls = self._llm_classify_reply(full_text)
+        if llm_cls:
+            return llm_cls
+
         # Fallback UNKNOWN
         return ReplyClassification(
             intent="UNKNOWN",
@@ -260,6 +265,37 @@ class ConversationIntelligenceAgent:
             recommended_action="Route to human sales representative for manual review.",
             should_pause_campaign=True,
             requires_human_approval=True
+        )
+
+    @staticmethod
+    def _llm_classify_reply(full_text: str) -> Optional[ReplyClassification]:
+        """Uses structured JSON LLM output to classify nuanced replies."""
+        from enricher import AIProspectEnricher
+        prompt = (
+            "Classify this B2B sales email reply into EXACTLY ONE of: "
+            f"{sorted(VALID_INTENTS)}.\n"
+            "Return ONLY valid JSON with keys: intent, confidence_score (0.0-1.0), evidence_text, recommended_action, requires_human_approval (bool).\n\n"
+            f"Reply:\n{full_text[:1200]}"
+        )
+        data = AIProspectEnricher().complete_json(prompt)
+        if not data:
+            return None
+        intent = str(data.get("intent", "")).upper().strip()
+        if intent not in VALID_INTENTS or intent == "UNSUBSCRIBE":
+            # Note: UNSUBSCRIBE is handled deterministically in Rule 1; if LLM flags it, still honor it safely
+            if intent != "UNSUBSCRIBE":
+                return None
+        try:
+            conf = max(0.0, min(1.0, float(data.get("confidence_score", 0.85))))
+        except (ValueError, TypeError):
+            conf = 0.85
+        return ReplyClassification(
+            intent=intent,
+            confidence_score=conf,
+            evidence_text=str(data.get("evidence_text", full_text[:120])),
+            recommended_action=str(data.get("recommended_action", "Review reply and respond.")),
+            should_pause_campaign=True,
+            requires_human_approval=bool(data.get("requires_human_approval", True))
         )
 
     def process_inbound_email(

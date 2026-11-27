@@ -85,6 +85,42 @@ class AIProspectEnricher:
         res.raise_for_status()
         return res.json()["choices"][0]["message"]["content"].strip()
 
+    def complete_json(self, prompt: str) -> dict | None:
+        """
+        Executes a structured JSON completion using the configured LLM provider.
+        Returns None cleanly if provider credentials are missing or unreachable.
+        """
+        raw = ""
+        try:
+            if self.provider == "openai":
+                if not settings.OPENAI_API_KEY:
+                    return None
+                raw = self._call_openai(prompt)
+            elif self.provider == "groq":
+                if not settings.GROQ_API_KEY:
+                    return None
+                raw = self._call_groq(prompt)
+            elif self.provider == "ollama":
+                raw = self._call_ollama(prompt)
+            else:
+                return None
+        except Exception as e:
+            logger.debug(f"[AI Enricher] Structured JSON fallback ({self.provider}): {e}")
+            return None
+
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+        try:
+            parsed = json.loads(cleaned.strip())
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
     @retry_request
     def _call_openai(self, prompt: str) -> str:
         headers = {
@@ -102,6 +138,42 @@ class AIProspectEnricher:
         )
         res.raise_for_status()
         return res.json()["choices"][0]["message"]["content"].strip()
+
+    def complete_json(self, prompt: str) -> dict | None:
+        """
+        Executes a structured JSON completion using the configured LLM provider.
+        Returns None cleanly if provider credentials are missing or unreachable.
+        """
+        raw = ""
+        try:
+            if self.provider == "openai":
+                if not settings.OPENAI_API_KEY:
+                    return None
+                raw = self._call_openai(prompt)
+            elif self.provider == "groq":
+                if not settings.GROQ_API_KEY:
+                    return None
+                raw = self._call_groq(prompt)
+            elif self.provider == "ollama":
+                raw = self._call_ollama(prompt)
+            else:
+                return None
+        except Exception as e:
+            logger.debug(f"[AI Enricher] Structured JSON fallback ({self.provider}): {e}")
+            return None
+
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+        try:
+            parsed = json.loads(cleaned.strip())
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
 
     def generate_pitch(
         self,
