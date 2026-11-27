@@ -74,19 +74,44 @@ app.add_middleware(
 )
 
 
-# --- Auth Middleware ---
+# --- Auth Middleware & Tenant Context ---
+PUBLIC_API_PATHS = {
+    "/api/health", "/api/auth/login", "/api/auth/register",
+    "/api/invites/info", "/api/invites/accept", "/api/unsubscribe"
+}
+
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
-    if request.url.path.startswith("/api/") and request.url.path != "/api/health" and settings.DASHBOARD_AUTH_TOKEN:
-        auth_header = request.headers.get("Authorization")
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
-        token = auth_header.split("Bearer ")[1]
-        if token != settings.DASHBOARD_AUTH_TOKEN:
-            return JSONResponse({"success": False, "error": "Forbidden"}, status_code=403)
+    request.state.user = None
+    request.state.org_id = None
+    path = request.url.path
 
-    response = await call_next(request)
-    return response
+    if path.startswith("/api/") and path not in PUBLIC_API_PATHS and not path.startswith("/api/webhooks/"):
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split("Bearer ", 1)[1].strip()
+            if settings.DASHBOARD_AUTH_TOKEN and token == settings.DASHBOARD_AUTH_TOKEN:
+                request.state.user = {"sub": "admin_token", "org_id": "org_default", "role": "ADMIN"}
+            else:
+                try:
+                    from security import verify_access_token
+                    claims = verify_access_token(token)
+                    request.state.user = claims
+                    request.state.org_id = claims["org_id"]
+                except ValueError as e:
+                    return JSONResponse({"success": False, "error": str(e)}, status_code=401)
+        elif settings.DASHBOARD_AUTH_TOKEN:
+            return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
+
+    return await call_next(request)
+
+
+def resolve_org_id(request: Request, requested_org_id: str = "org_default") -> str:
+    """Enforces tenant isolation: verified JWT org_id always overrides client-supplied org_id."""
+    jwt_org = getattr(request.state, "org_id", None)
+    if jwt_org:
+        return jwt_org
+    return requested_org_id or "org_default"
 
 
 # --- Pydantic Models ---
@@ -160,9 +185,23 @@ class AcceptInviteRequest(BaseModel):
 
 # --- Helpers ---
 def escape_lead(lead: dict) -> dict:
+    from security import sanitize_http_url
     cleaned = {}
     for k, v in lead.items():
-        if isinstance(v, str):
+        if k == "linkedin_url" and isinstance(v, str):
+            cleaned[k] = sanitize_http_url(v)
+        elif k == "evidence" and isinstance(v, list):
+            safe_ev = []
+            for ev in v:
+                if isinstance(ev, dict):
+                    ev_copy = dict(ev)
+                    if "source_url" in ev_copy:
+                        ev_copy["source_url"] = sanitize_http_url(str(ev_copy["source_url"]))
+                    if "evidence_extracted" in ev_copy:
+                        ev_copy["evidence_extracted"] = html.escape(str(ev_copy["evidence_extracted"]), quote=True)
+                    safe_ev.append(ev_copy)
+            cleaned[k] = safe_ev
+        elif isinstance(v, str):
             raw = html.unescape(v)
             cleaned[k] = raw.replace("<", "&lt;").replace(">", "&gt;")
         else:
@@ -227,8 +266,10 @@ def save_icp_profile_endpoint(req: SaveICPProfileRequest):
 def register_endpoint(req: RegisterRequest):
     try:
         from database import create_user
+        from security import create_access_token
         user = create_user(req.email, req.password, req.name, req.org_name)
-        return {"success": True, "user": user}
+        token = create_access_token(user["user_id"], user["org_id"], user["email"], user.get("role", "OWNER"))
+        return {"success": True, "user": user, "access_token": token}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
 
@@ -236,17 +277,20 @@ def register_endpoint(req: RegisterRequest):
 def login_endpoint(req: LoginRequest):
     try:
         from database import authenticate_user
+        from security import create_access_token
         user = authenticate_user(req.email, req.password)
-        return {"success": True, "user": user}
+        token = create_access_token(user["user_id"], user["org_id"], user["email"], user.get("role", "MEMBER"))
+        return {"success": True, "user": user, "access_token": token}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
 
 @app.post("/api/invites/create")
-def create_invite_endpoint(req: InviteUserRequest):
+def create_invite_endpoint(req: InviteUserRequest, request: Request):
     try:
         from database import create_invite
         from email_service import EmailService
-        inv = create_invite(req.org_id or "org_default", req.email, req.role or "MEMBER")
+        effective_org = resolve_org_id(request, req.org_id or "org_default")
+        inv = create_invite(effective_org, req.email, req.role or "MEMBER")
         invite_url = f"http://localhost:5050/?invite={inv['token']}"
         
         try:
@@ -574,13 +618,21 @@ def discover_leads_endpoint(req: DiscoverLeadsRequest):
 # ==========================================
 
 @app.post("/api/webhooks/inbound-email")
-def inbound_email_webhook(payload: dict):
+async def inbound_email_webhook(request: Request):
     """
     Inbound email webhook processor (SendGrid, Postmark, Mailgun, or standard JSON).
+    Verifies HMAC-SHA256 signature when WEBHOOK_SECRET is configured.
     """
     try:
+        from security import verify_webhook_signature
         from conversation_intelligence import conversation_agent
-        
+
+        raw_body = await request.body()
+        sig = request.headers.get("X-Webhook-Signature") or request.headers.get("X-Hub-Signature-256")
+        if not verify_webhook_signature(raw_body, sig):
+            return JSONResponse({"success": False, "error": "Invalid webhook signature."}, status_code=403)
+
+        payload = json.loads(raw_body.decode("utf-8") or "{}")
         sender = payload.get("from") or payload.get("sender") or payload.get("sender_email") or ""
         recipient = payload.get("to") or payload.get("recipient") or payload.get("recipient_email") or ""
         subject = payload.get("subject") or ""
@@ -631,58 +683,58 @@ def outlook_push_webhook(payload: dict):
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 @app.get("/api/conversations")
-def list_conversations_endpoint(org_id: str = "org_default"):
+def list_conversations_endpoint(request: Request, org_id: str = "org_default"):
     from database import list_conversations
-    return {"success": True, "conversations": list_conversations(org_id)}
+    return {"success": True, "conversations": list_conversations(resolve_org_id(request, org_id))}
 
 @app.get("/api/conversations/{conv_id}/messages")
-def get_conversation_messages_endpoint(conv_id: str, org_id: str = "org_default"):
+def get_conversation_messages_endpoint(conv_id: str, request: Request, org_id: str = "org_default"):
     from database import get_conversation_messages
-    return {"success": True, "messages": get_conversation_messages(conv_id, org_id)}
+    return {"success": True, "messages": get_conversation_messages(conv_id, resolve_org_id(request, org_id))}
 
 @app.post("/api/conversations/{conv_id}/reply-draft")
-def draft_reply_endpoint(conv_id: str, org_id: str = "org_default"):
+def draft_reply_endpoint(conv_id: str, request: Request, org_id: str = "org_default"):
     try:
         from conversation_manager import conversation_manager
-        draft = conversation_manager.draft_response(conv_id, org_id=org_id)
+        draft = conversation_manager.draft_response(conv_id, org_id=resolve_org_id(request, org_id))
         return {"success": True, "draft": draft}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 @app.post("/api/conversations/{conv_id}/send-reply")
-def send_reply_endpoint(conv_id: str, payload: dict):
+def send_reply_endpoint(conv_id: str, payload: dict, request: Request):
     try:
         from conversation_manager import conversation_manager
         subject = payload.get("subject", "Re: Follow up")
         body = payload.get("body", "")
-        org_id = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, payload.get("org_id", "org_default"))
         result = conversation_manager.approve_and_send_reply(conv_id, subject, body, org_id=org_id)
         return {"success": True, **result}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 @app.post("/api/leads/{lead_id}/qualify")
-def qualify_lead_endpoint(lead_id: str, payload: dict = None):
+def qualify_lead_endpoint(lead_id: str, request: Request, payload: dict = None):
     try:
         from qualification_agent import qualification_agent
         conv_id = (payload or {}).get("conversation_id")
-        org_id = (payload or {}).get("org_id", "org_default")
+        org_id = resolve_org_id(request, (payload or {}).get("org_id", "org_default"))
         report = qualification_agent.qualify_prospect(lead_id, conversation_id=conv_id, org_id=org_id)
         return {"success": True, "report": report.to_dict()}
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 @app.get("/api/calendar/slots")
-def get_calendar_slots_endpoint(org_id: str = "org_default", days: int = 5):
+def get_calendar_slots_endpoint(request: Request, org_id: str = "org_default", days: int = 5):
     from calendar_booking import calendar_agent
-    slots = calendar_agent.get_available_slots(org_id=org_id, days_ahead=days)
+    slots = calendar_agent.get_available_slots(org_id=resolve_org_id(request, org_id), days_ahead=days)
     return {"success": True, "slots": slots}
 
 @app.post("/api/calendar/book")
-def book_meeting_endpoint(payload: dict):
+def book_meeting_endpoint(payload: dict, request: Request):
     try:
         from calendar_booking import calendar_agent
-        org_id = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, payload.get("org_id", "org_default"))
         lead_id = payload.get("lead_id")
         start_time = payload.get("start_time")
         end_time = payload.get("end_time")
@@ -707,16 +759,16 @@ def book_meeting_endpoint(payload: dict):
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
 
 @app.get("/api/sequences")
-def list_sequences_endpoint(org_id: str = "org_default"):
+def list_sequences_endpoint(request: Request, org_id: str = "org_default"):
     from sequence_scheduler import sequence_scheduler
-    default_seq = sequence_scheduler.get_or_create_default_sequence(org_id)
+    default_seq = sequence_scheduler.get_or_create_default_sequence(resolve_org_id(request, org_id))
     return {"success": True, "sequences": [default_seq]}
 
 @app.post("/api/sequences/enroll")
-def enroll_sequence_endpoint(payload: dict):
+def enroll_sequence_endpoint(payload: dict, request: Request):
     try:
         from sequence_scheduler import sequence_scheduler
-        org_id = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, payload.get("org_id", "org_default"))
         lead_id = payload.get("lead_id")
         seq_id = payload.get("sequence_id")
         result = sequence_scheduler.enroll_prospect(org_id, lead_id, seq_id)
@@ -725,20 +777,20 @@ def enroll_sequence_endpoint(payload: dict):
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 @app.get("/api/events")
-def list_events_endpoint(org_id: str = "org_default", lead_id: str = None, limit: int = 50):
+def list_events_endpoint(request: Request, org_id: str = "org_default", lead_id: str = None, limit: int = 50):
     from database import list_agent_events
-    return {"success": True, "events": list_agent_events(org_id, lead_id, limit)}
+    return {"success": True, "events": list_agent_events(resolve_org_id(request, org_id), lead_id, limit)}
 
 @app.get("/api/sender-accounts")
-def list_sender_accounts_endpoint(org_id: str = "org_default"):
+def list_sender_accounts_endpoint(request: Request, org_id: str = "org_default"):
     from database import list_connected_accounts
-    return {"success": True, "accounts": list_connected_accounts(org_id)}
+    return {"success": True, "accounts": list_connected_accounts(resolve_org_id(request, org_id))}
 
 @app.post("/api/sender-accounts")
-def add_sender_account_endpoint(payload: dict):
+def add_sender_account_endpoint(payload: dict, request: Request):
     try:
         from database import add_connected_account
-        org_id = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, payload.get("org_id", "org_default"))
         provider = payload.get("provider", "SMTP")
         email = payload.get("email", "").strip()
         daily_limit = int(payload.get("daily_limit", 50))
@@ -754,11 +806,12 @@ def add_sender_account_endpoint(payload: dict):
 # ==========================================
 
 @app.post("/api/onboarding/from-website")
-def onboard_from_website_endpoint(payload: dict):
+def onboard_from_website_endpoint(payload: dict, request: Request = None):
     try:
         from onboarding_agent import onboarding_agent, SSRFBlockedError
         website_url = (payload.get("website_url") or "").strip()
-        org_id = payload.get("org_id", "org_default")
+        raw_org = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, raw_org) if request else raw_org
         calendar_link = payload.get("calendar_link", "")
         override_text = payload.get("override_text")
         if not website_url:
@@ -781,13 +834,14 @@ def whatsapp_status_endpoint():
     return {"success": True, **whatsapp_service.get_status()}
 
 @app.post("/api/whatsapp/send")
-def whatsapp_send_endpoint(payload: dict):
+def whatsapp_send_endpoint(payload: dict, request: Request = None):
     try:
         from whatsapp_service import whatsapp_service, WhatsAppServiceError
         to_phone = payload.get("to_phone", "")
         message_text = payload.get("message_text", "")
         lead_id = payload.get("lead_id")
-        org_id = payload.get("org_id", "org_default")
+        raw_org = payload.get("org_id", "org_default")
+        org_id = resolve_org_id(request, raw_org) if request else raw_org
         res = whatsapp_service.send_message(to_phone=to_phone, message_text=message_text, lead_id=lead_id, org_id=org_id)
         return res
     except WhatsAppServiceError as e:
@@ -1264,6 +1318,16 @@ def serve_dashboard():
             </div>
         </header>
 
+        <!-- Primary Navigation Tabs -->
+        <div style="display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 24px; flex-wrap: wrap;">
+            <button class="preset-btn nav-tab-btn" id="nav-tab-pipeline" style="background: #fafafa; color: #09090b; border-color: #fafafa;" onclick="switchTab('pipeline')">Pipeline &amp; Leads</button>
+            <button class="preset-btn nav-tab-btn" id="nav-tab-onboarding" onclick="switchTab('onboarding')">Website Onboarding</button>
+            <button class="preset-btn nav-tab-btn" id="nav-tab-inbox" onclick="switchTab('inbox')">Unified Inbox &amp; BANT</button>
+            <button class="preset-btn nav-tab-btn" id="nav-tab-senders" onclick="switchTab('senders')">Sender Pool &amp; Rotation</button>
+        </div>
+
+        <div id="tab-pipeline">
+
         <!-- ICP Builder Bar -->
         <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 24px;">
             <div style="font-size: 12px; font-weight: 600; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
@@ -1379,6 +1443,54 @@ def serve_dashboard():
 
         <div class="leads-grid" id="leads-container">
             <!-- Dynamic Lead Cards inserted via JS -->
+        </div>
+        </div> <!-- /tab-pipeline -->
+
+        <!-- Tab 2: Universal Website Onboarding -->
+        <div id="tab-onboarding" style="display: none;">
+            <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 24px; max-width: 780px;">
+                <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">Website-to-Sales-Team Onboarding</h2>
+                <p style="margin: 0 0 18px 0; font-size: 13px; color: var(--text-secondary);">Enter any company website URL and booking calendar link. The onboarding agent will analyze the site, infer the industry and value proposition, generate an ICP, and configure outreach channels.</p>
+                <div style="display: flex; flex-direction: column; gap: 12px;">
+                    <div>
+                        <label style="font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Company Website URL</label>
+                        <input type="text" id="onboard-url-input" placeholder="https://yourcompany.com" style="width: 100%; padding: 10px 12px; margin-top: 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); box-sizing: border-box; font-size: 13px;" />
+                    </div>
+                    <div>
+                        <label style="font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Booking Calendar Link (Optional)</label>
+                        <input type="text" id="onboard-cal-input" placeholder="https://cal.com/your-team/15min" style="width: 100%; padding: 10px 12px; margin-top: 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); box-sizing: border-box; font-size: 13px;" />
+                    </div>
+                    <div>
+                        <button class="btn btn-primary" style="flex: 0 0 auto; padding: 10px 18px;" id="onboard-submit-btn" onclick="runWebsiteOnboarding()">Analyze Website &amp; Configure Team</button>
+                    </div>
+                </div>
+                <div id="onboard-result-box" style="display: none; margin-top: 20px; padding: 16px; background: var(--surface-subtle); border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px;"></div>
+            </div>
+        </div>
+
+        <!-- Tab 3: Unified Inbox & BANT Qualification -->
+        <div id="tab-inbox" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <h2 style="margin: 0; font-size: 16px; font-weight: 600;">Unified Inbox &amp; Conversation Intelligence</h2>
+                <button class="btn btn-secondary" style="flex: 0 0 auto; padding: 8px 14px;" onclick="loadConversations()">Refresh Inbox</button>
+            </div>
+            <div id="inbox-list" style="display: flex; flex-direction: column; gap: 12px;">
+                <div style="color: var(--text-secondary); font-size: 13px;">Loading conversations...</div>
+            </div>
+        </div>
+
+        <!-- Tab 4: Multi-Inbox Sender Pool & Rotation -->
+        <div id="tab-senders" style="display: none;">
+            <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 20px;">
+                <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">Sender Pool &amp; Daily Rotation</h2>
+                <p style="margin: 0 0 16px 0; font-size: 13px; color: var(--text-secondary);">Distribute outbound sequences across multiple warmed sender addresses with strict daily volume caps.</p>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                    <input type="email" id="sender-email-input" placeholder="rep1@secondarydomain.com" style="flex: 1; min-width: 220px; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); font-size: 13px;" />
+                    <input type="number" id="sender-limit-input" value="50" min="1" max="500" style="width: 110px; padding: 9px 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-primary); font-size: 13px;" />
+                    <button class="btn btn-primary" style="flex: 0 0 auto; padding: 9px 16px;" onclick="addSenderAccount()">Add Sender Inbox</button>
+                </div>
+            </div>
+            <div id="senders-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
         </div>
     </div>
 
@@ -2010,6 +2122,197 @@ def serve_dashboard():
                 fetchAutoScraperStatus();
             }} catch(e) {{
                 showToast('Error toggling autonomous daemon', 'error');
+            }}
+        }}
+
+        function switchTab(tabName) {{
+            ['pipeline', 'onboarding', 'inbox', 'senders'].forEach(t => {{
+                const pane = document.getElementById('tab-' + t);
+                const btn = document.getElementById('nav-tab-' + t);
+                if (pane) pane.style.display = (t === tabName) ? 'block' : 'none';
+                if (btn) {{
+                    btn.style.background = (t === tabName) ? '#fafafa' : 'var(--surface-subtle)';
+                    btn.style.color = (t === tabName) ? '#09090b' : 'var(--text-secondary)';
+                    btn.style.borderColor = (t === tabName) ? '#fafafa' : 'var(--border-color)';
+                }}
+            }});
+            if (tabName === 'inbox') loadConversations();
+            if (tabName === 'senders') loadSenderAccounts();
+        }}
+
+        async function runWebsiteOnboarding() {{
+            const urlVal = document.getElementById('onboard-url-input').value.trim();
+            const calVal = document.getElementById('onboard-cal-input').value.trim();
+            if (!urlVal) {{ showToast('Enter a website URL', 'error'); return; }}
+            const btn = document.getElementById('onboard-submit-btn');
+            btn.disabled = true;
+            btn.textContent = 'Analyzing Website...';
+            try {{
+                const res = await fetch('/api/onboarding/from-website', {{
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({{ website_url: urlVal, calendar_link: calVal }})
+                }});
+                const data = await res.json();
+                const box = document.getElementById('onboard-result-box');
+                if (data.success) {{
+                    box.style.display = 'block';
+                    box.textContent = '';
+                    const h = document.createElement('div');
+                    h.style.fontWeight = '600';
+                    h.style.marginBottom = '8px';
+                    h.textContent = `Workspace Configured: ${{data.company_name}} (${{data.industry}})`;
+                    const p = document.createElement('div');
+                    p.style.color = 'var(--text-secondary)';
+                    p.textContent = `Recommended Channels: ${{(data.recommended_channels || []).join(', ')}} | Default Sequence: ${{data.default_sequence_id}}`;
+                    box.appendChild(h);
+                    box.appendChild(p);
+                    showToast('Website analyzed and ICP provisioned', 'success');
+                }} else {{
+                    showToast(data.error || 'Onboarding failed', 'error');
+                }}
+            }} catch(e) {{
+                showToast('Network error during onboarding', 'error');
+            }} finally {{
+                btn.disabled = false;
+                btn.textContent = 'Analyze Website & Configure Team';
+            }}
+        }}
+
+        async function loadConversations() {{
+            const list = document.getElementById('inbox-list');
+            try {{
+                const res = await fetch('/api/conversations', {{ headers: getHeaders() }});
+                const data = await res.json();
+                const convs = data.conversations || [];
+                list.textContent = '';
+                if (!convs.length) {{
+                    const empty = document.createElement('div');
+                    empty.style.color = 'var(--text-secondary)';
+                    empty.style.fontSize = '13px';
+                    empty.textContent = 'No active reply threads yet.';
+                    list.appendChild(empty);
+                    return;
+                }}
+                convs.forEach(c => {{
+                    const row = document.createElement('div');
+                    row.style.background = 'var(--card-bg)';
+                    row.style.border = '1px solid var(--border-color)';
+                    row.style.borderRadius = '8px';
+                    row.style.padding = '14px 16px';
+                    row.style.display = 'flex';
+                    row.style.justifyContent = 'space-between';
+                    row.style.alignItems = 'center';
+                    const info = document.createElement('div');
+                    const title = document.createElement('div');
+                    title.style.fontWeight = '600';
+                    title.style.fontSize = '14px';
+                    title.textContent = `${{c.founder_name || c.lead_email}} - ${{c.company_name || ''}}`;
+                    const sub = document.createElement('div');
+                    sub.style.color = 'var(--text-secondary)';
+                    sub.style.fontSize = '12px';
+                    sub.textContent = `Subject: ${{c.subject || 'N/A'}} | Status: ${{c.status}}`;
+                    info.appendChild(title);
+                    info.appendChild(sub);
+
+                    const actions = document.createElement('div');
+                    actions.style.display = 'flex';
+                    actions.style.gap = '8px';
+                    const draftBtn = document.createElement('button');
+                    draftBtn.className = 'btn btn-secondary';
+                    draftBtn.textContent = 'Draft Reply';
+                    draftBtn.onclick = () => draftConvReply(c.id);
+                    const qualBtn = document.createElement('button');
+                    qualBtn.className = 'btn btn-primary';
+                    qualBtn.textContent = 'Run BANT';
+                    qualBtn.onclick = () => qualifyConvLead(c.lead_id, c.id);
+                    actions.appendChild(draftBtn);
+                    actions.appendChild(qualBtn);
+
+                    row.appendChild(info);
+                    row.appendChild(actions);
+                    list.appendChild(row);
+                }});
+            }} catch(e) {{
+                showToast('Error loading conversations', 'error');
+            }}
+        }}
+
+        async function draftConvReply(convId) {{
+            const res = await fetch(`/api/conversations/${{convId}}/reply-draft`, {{ method: 'POST', headers: getHeaders() }});
+            const data = await res.json();
+            if (data.success && data.draft) {{
+                showToast(`Draft ready (${{data.draft.intent}}): ${{data.draft.draft_subject}}`, 'success');
+            }} else {{
+                showToast(data.error || 'Failed to draft reply', 'error');
+            }}
+        }}
+
+        async function qualifyConvLead(leadId, convId) {{
+            const res = await fetch(`/api/leads/${{leadId}}/qualify`, {{
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify({{ conversation_id: convId }})
+            }});
+            const data = await res.json();
+            if (data.success && data.report) {{
+                showToast(`BANT: ${{data.report.qualification_status}} (${{data.report.fit_score}}/100)`, 'success');
+            }} else {{
+                showToast(data.error || 'Qualification failed', 'error');
+            }}
+        }}
+
+        async function loadSenderAccounts() {{
+            const list = document.getElementById('senders-list');
+            const res = await fetch('/api/sender-accounts', {{ headers: getHeaders() }});
+            const data = await res.json();
+            const accts = data.accounts || [];
+            list.textContent = '';
+            if (!accts.length) {{
+                const empty = document.createElement('div');
+                empty.style.color = 'var(--text-secondary)';
+                empty.style.fontSize = '13px';
+                empty.textContent = 'No pool accounts configured. Using default .env SMTP credentials.';
+                list.appendChild(empty);
+                return;
+            }}
+            accts.forEach(a => {{
+                const row = document.createElement('div');
+                row.style.background = 'var(--card-bg)';
+                row.style.border = '1px solid var(--border-color)';
+                row.style.borderRadius = '8px';
+                row.style.padding = '12px 16px';
+                row.style.display = 'flex';
+                row.style.justifyContent = 'space-between';
+                row.style.fontSize = '13px';
+                const left = document.createElement('span');
+                left.style.fontWeight = '600';
+                left.textContent = `${{a.email}} (${{a.provider}})`;
+                const right = document.createElement('span');
+                right.style.color = 'var(--text-secondary)';
+                right.textContent = `Sent today: ${{a.sent_today}} / ${{a.daily_limit}}`;
+                row.appendChild(left);
+                row.appendChild(right);
+                list.appendChild(row);
+            }});
+        }}
+
+        async function addSenderAccount() {{
+            const emailVal = document.getElementById('sender-email-input').value.trim();
+            const limitVal = parseInt(document.getElementById('sender-limit-input').value || '50', 10);
+            if (!emailVal) {{ showToast('Enter a sender email', 'error'); return; }}
+            const res = await fetch('/api/sender-accounts', {{
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify({{ email: emailVal, daily_limit: limitVal, provider: 'SMTP' }})
+            }});
+            const data = await res.json();
+            if (data.success) {{
+                document.getElementById('sender-email-input').value = '';
+                showToast('Sender account added to rotation pool', 'success');
+                loadSenderAccounts();
+            }} else {{
+                showToast(data.error || 'Failed to add sender', 'error');
             }}
         }}
 

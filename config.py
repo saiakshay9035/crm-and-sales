@@ -51,4 +51,9 @@ class Settings(BaseSettings):
     WHATSAPP_PHONE_NUMBER_ID: str = ""
     WHATSAPP_BUSINESS_ACCOUNT_ID: str = ""
 
+    # Security & Signing Settings
+    JWT_SECRET: str = "dev-ephemeral-jwt-secret-change-in-prod"
+    ENCRYPTION_KEY: str = ""
+    WEBHOOK_SECRET: str = ""
+
 settings = Settings()

@@ -117,11 +117,13 @@ class EmailService:
             logger.error(f"Failed to send email to {to_email} via SMTP: {e}")
             raise EmailServiceError(f"SMTP error: {e}")
 
-    def send(self, to_email: str, subject: str, body_html: str, body_text: str = "") -> bool:
+    def send(self, to_email: str, subject: str, body_html: str, body_text: str = "", from_email: str = None) -> bool:
         """
         Primary dispatch method. Tries SMTP (Gmail) first if configured, falls back to Resend API.
         Returns True on success.
         """
+        if from_email:
+            self.from_email = from_email
         has_smtp = bool(self.smtp_user and self.smtp_user != "your_email@domain.com" and self.smtp_pass)
         
         # If SMTP (Gmail) is configured, try SMTP first

@@ -223,7 +223,8 @@ class SequenceScheduler:
                     to_email=lead["email"],
                     subject=subject,
                     body_html=body_html,
-                    body_text=body
+                    body_text=body,
+                    from_email=sender_acct["email"] if sender_acct else None
                 )
 
                 if sender_acct:

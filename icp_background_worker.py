@@ -214,6 +214,15 @@ class ICPBackgroundWorker:
             except Exception as e:
                 logger.error(f"[ICP Worker Daemon] Error during discovery cycle: {e}")
 
+            # Process any due outbound sequence steps (Day 3, Day 7, Day 12 follow-ups)
+            try:
+                from sequence_scheduler import sequence_scheduler
+                seq_res = sequence_scheduler.process_due_actions(max_batch=5, apply_pacing_jitter=True)
+                if seq_res.get("processed") or seq_res.get("cancelled"):
+                    logger.info(f"[Sequence Scheduler Tick] {seq_res}")
+            except Exception as seq_err:
+                logger.error(f"[Sequence Scheduler Tick] Error processing due actions: {seq_err}")
+
             self._query_index += 1
 
             # Wait for next interval or stop signal
